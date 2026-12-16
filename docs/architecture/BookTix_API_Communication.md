@@ -96,3 +96,18 @@ Sensitive internal details must not be exposed to clients.
 The communication approach is documented.
 
 Endpoint definitions, request schemas and response contracts will be maintained in the API contract documentation.
+
+## 9. Additional API Architecture Rules
+
+1. Enforce role-based authorization.
+2. Restrict Branch Admin to assigned branches.
+3. Enforce transactional consistency.
+4. Prevent conflicting seat reservations.
+5. Prevent duplicate business operations.
+6. Validate all backend inputs.
+7. Protect internal error details.
+8. Apply CSRF protection.
+
+## 10. API Transaction Boundaries
+
+Booking, cancellation, transfer and admission operations must preserve data integrity. Database transactions and appropriate locking must protect concurrent operations.

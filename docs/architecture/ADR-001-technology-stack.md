@@ -1,4 +1,4 @@
-﻿# ADR-001: BookTix Technology Stack and Architecture
+# ADR-001: BookTix Technology Stack and Architecture
 
 - **Project:** BookTix
 - **ADR ID:** ADR-001
@@ -176,3 +176,19 @@ The following activities will follow this ADR:
 ---
 
 End of ADR-001
+
+## Architecture Review Addendum — B04
+
+### Additional Technology Decisions
+
+| Area | Technology | Responsibility |
+|---|---|---|
+| Frontend Language | TypeScript | Type-safe frontend development |
+| Database Migration | Flyway | Version-controlled database migrations |
+| Application Security | Spring Security | Authentication and authorization |
+| Deployment | Docker | Reproducible application packaging |
+| CI/CD | GitHub Actions | Automated build and verification |
+
+These decisions complement the approved architecture baseline.
+Exact dependency versions and implementation configuration will be
+finalized during B05.

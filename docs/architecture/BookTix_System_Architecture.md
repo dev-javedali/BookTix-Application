@@ -129,3 +129,23 @@ Architecture direction confirmed by the project owner.
 
 Implementation details and dependency versions will be
 finalized during B05.
+
+## 9. Business Module Responsibilities
+
+| Module | Responsibility |
+|---|---|
+| Identity and Accounts | Registration and account lifecycle |
+| Access Management | Roles and branch isolation |
+| Scheduling | Screens and screening schedules |
+| Movie Catalogue | Movie information |
+| Seat Holds | Temporary seat reservations |
+| Checkout | Payment simulation and booking |
+| Admission | Tickets and QR verification |
+| Cancellation | Cancellation and refunds |
+| City Transfer | Branch-to-branch transfer |
+| Support | Customer support and notifications |
+| Reviews | Reviews and moderation |
+| Operations | Reports, audit and maintenance |
+| Recovery | Backup and restoration |
+
+Modules communicate through defined application interfaces and must not directly modify another module's data.
