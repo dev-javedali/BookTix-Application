@@ -19,7 +19,8 @@
 
 .brand,
 .topbar-account,
-.button-row {
+.button-row,
+.topbar-nav {
   display: flex;
   align-items: center;
 }
@@ -46,6 +47,30 @@
 
 .topbar-account {
   gap: 14px;
+}
+
+.topbar-nav {
+  gap: 5px;
+  margin-left: auto;
+  margin-right: 22px;
+}
+
+.nav-button {
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 8px;
+  color: #707873;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.nav-button:hover,
+.nav-button.active {
+  color: #a94830;
+  background: #f7eee9;
 }
 
 .role-tag,
@@ -505,5 +530,26 @@ h2 {
 
   .session-list li {
     flex-direction: column;
+  }
+}
+
+@media (max-width: 520px) {
+  .topbar {
+    height: auto;
+    min-height: 76px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .topbar-nav {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+
+  .topbar-account {
+    margin-left: auto;
   }
 }

@@ -67,6 +67,8 @@ public class SecurityConfig {
                     "/api/v1/auth/recovery/verify"
                 ).permitAll()
                 .requestMatchers("/api/v1/auth/me", "/api/v1/auth/logout").authenticated()
+                .requestMatchers("/api/v1/movies", "/api/v1/movies/**").permitAll()
+                .requestMatchers("/api/v1/admin/movies/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/v1/account/**").hasRole("CUSTOMER")
                 .requestMatchers("/api/v1/admin/**")
                     .hasAnyRole("BRANCH_ADMIN", "SUPER_ADMIN")

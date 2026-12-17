@@ -5,12 +5,15 @@ import {
   apiRequest,
 } from './api'
 import type { AccountProfile, ActiveSession, BranchInfo, LoginResult } from './api'
+import MovieCatalogue from './MovieCatalogue'
 import './App.css'
 
 type AuthMode = 'customer' | 'admin'
+type AppSection = 'catalogue' | 'account'
 
 function App() {
   const [account, setAccount] = useState<AccountProfile | null>(null)
+  const [activeSection, setActiveSection] = useState<AppSection>('catalogue')
   const [loadingSession, setLoadingSession] = useState(true)
   const [busy, setBusy] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode>('customer')
@@ -267,6 +270,24 @@ function App() {
           <span className="brand-mark">B</span>
           <span>BookTix</span>
         </a>
+        <nav className="topbar-nav" aria-label="Main navigation">
+          <button
+            type="button"
+            className={activeSection === 'catalogue' ? 'nav-button active' : 'nav-button'}
+            aria-pressed={activeSection === 'catalogue'}
+            onClick={() => setActiveSection('catalogue')}
+          >
+            Movies
+          </button>
+          <button
+            type="button"
+            className={activeSection === 'account' ? 'nav-button active' : 'nav-button'}
+            aria-pressed={activeSection === 'account'}
+            onClick={() => setActiveSection('account')}
+          >
+            Account
+          </button>
+        </nav>
         {account && (
           <div className="topbar-account">
             <span className="role-tag">{formatRole(account.role)}</span>
@@ -279,12 +300,20 @@ function App() {
 
       <div className="content">
         <div className="intro">
-          <p className="eyebrow">YOUR ACCOUNT, YOUR TICKETS</p>
-          <h1>{account ? `Welcome${account.fullName ? `, ${account.fullName}` : ''}` : 'A better night starts here.'}</h1>
+          <p className="eyebrow">{activeSection === 'catalogue' ? 'BOOKTIX MOVIE CATALOGUE' : 'YOUR ACCOUNT, YOUR TICKETS'}</p>
+          <h1>
+            {activeSection === 'catalogue'
+              ? 'Find your next movie.'
+              : account
+                ? `Welcome${account.fullName ? `, ${account.fullName}` : ''}`
+                : 'A better night starts here.'}
+          </h1>
           <p className="lead">
-            {account
-              ? 'Manage your BookTix profile and keep your account secure.'
-              : 'Sign in to manage your cinema plans, or create an account to get started.'}
+            {activeSection === 'catalogue'
+              ? 'Browse movie details, search by title, and filter by genre or language.'
+              : account
+                ? 'Manage your BookTix profile and keep your account secure.'
+                : 'Sign in to manage your cinema plans, or create an account to get started.'}
           </p>
         </div>
 
@@ -294,7 +323,9 @@ function App() {
           </div>
         )}
 
-        {!account && (
+        {activeSection === 'catalogue' && <MovieCatalogue account={account} />}
+
+        {activeSection === 'account' && !account && (
           <section className="auth-card" aria-labelledby="auth-heading">
             {twoFactorPending ? (
               <>
@@ -422,7 +453,7 @@ function App() {
           </section>
         )}
 
-        {account?.role === 'CUSTOMER' && (
+        {activeSection === 'account' && account?.role === 'CUSTOMER' && (
           <section className="dashboard" aria-label="Customer account">
             <article className="panel">
               <div className="panel-heading">
@@ -487,7 +518,8 @@ function App() {
           </section>
         )}
 
-        {(account?.role === 'BRANCH_ADMIN' || account?.role === 'SUPER_ADMIN') && (
+        {activeSection === 'account'
+          && (account?.role === 'BRANCH_ADMIN' || account?.role === 'SUPER_ADMIN') && (
           <section className="dashboard" aria-label="Administrator account">
             <article className="panel">
               <p className="eyebrow">ADMINISTRATOR ACCOUNT</p>
