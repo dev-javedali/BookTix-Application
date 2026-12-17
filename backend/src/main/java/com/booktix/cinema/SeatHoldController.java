@@ -32,6 +32,14 @@ public class SeatHoldController {
         return ApiResponse.ok("Seats held temporarily",holds.create(principal.accountId(),id,request.seatIds()));
     }
 
+    @PutMapping("/holds/{id}")
+    public ApiResponse<SeatHoldService.HoldResult> replace(@PathVariable long id,
+            @AuthenticationPrincipal AccountPrincipal principal,@Valid @RequestBody CreateHoldRequest request) {
+        if (principal==null || !"CUSTOMER".equals(principal.role()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Customer account required.");
+        return ApiResponse.ok("Held seats updated",holds.replace(principal.accountId(),id,request.seatIds()));
+    }
+
     @DeleteMapping("/holds/{id}")
     public ApiResponse<Void> release(@PathVariable long id,@AuthenticationPrincipal AccountPrincipal principal) {
         if (principal==null || !"CUSTOMER".equals(principal.role()))
