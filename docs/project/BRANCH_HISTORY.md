@@ -97,7 +97,16 @@ It records branch purpose, commits, pull requests and integration status.
 - Branch: feat/M04-seat-selection-and-holds
 - Base: M03 merge commit c59f4f6
 - Scope: customer seat selection, eight-minute holds, owner-only release, expiry cleanup, migration indexes and integration tests.
-- Status: implementation pushed; backend and frontend CI passed on commit 9fc2273; PR #7 opened for review.
+- Feature head: a12834f58dfb3accf9a9ffcea0b8d06b893ebf30
+- Pull Request: [#7](https://github.com/dev-javedali/BookTix-Application/pull/7)
+- Merge commit: 1b0041c27f4a696773019031b1aa869f9a2a1f82
+- Merged: 2026-12-18
+- Target: main
+- Status: Successfully merged
+- Verification: Latest GitHub Actions run 50165720351 passed both Backend Build and Tests and Frontend Build and Lint.
+- Tests: 54 passed, 0 failures, 0 errors, 0 skipped.
+- Scope: customer seat selection, eight-minute holds, owner-only release, expiry cleanup, Flyway V5 indexes and integration tests.
+- Details: [M04 implementation](M04_SEAT_SELECTION_AND_HOLDS_IMPLEMENTATION.md)
 - Details: [M04 implementation](M04_SEAT_SELECTION_AND_HOLDS_IMPLEMENTATION.md)
 
 ## Branch Management Policy
