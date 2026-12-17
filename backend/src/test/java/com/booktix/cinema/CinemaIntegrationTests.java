@@ -362,9 +362,14 @@ class CinemaIntegrationTests {
     void createsExclusiveCustomerHoldAndReleasesIt() {
         long screening = schedule();
         long customerId = customer();
+        OffsetDateTime beforeCreate = OffsetDateTime.now();
         var result = holds.create(customerId,screening,List.of(seat));
+        assertTrue(result.expiresAt().isAfter(beforeCreate.plusMinutes(7).plusSeconds(50)));
+        assertTrue(result.expiresAt().isBefore(beforeCreate.plusMinutes(8).plusSeconds(10)));
         assertEquals(List.of("A1"),result.seats());
         assertEquals(new BigDecimal("950.50"),result.total());
+        assertEquals(new BigDecimal("950.50"),db.queryForObject(
+            "SELECT price FROM hold_line WHERE hold_id=?",BigDecimal.class,result.holdId()));
         assertEquals("HELD",db.queryForObject(
             "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
         assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,List.of(seat)));
@@ -542,6 +547,88 @@ class CinemaIntegrationTests {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void holdCreationRequiresCsrfToken() throws Exception {
+        long screening = schedule();
+        AccountPrincipal buyer = customerPrincipal();
+        mvc.perform(post("/api/v1/showtimes/" + screening + "/holds")
+                .with(user(buyer)).session(session(buyer))
+                .contentType("application/json")
+                .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isForbidden());
+
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+    }
+
+    @Test
+    void invalidHoldPayloadsAreRejectedOverHttpWithoutInventoryMutation() throws Exception {
+        long screening = schedule();
+        AccountPrincipal buyer = customerPrincipal();
+        var buyerSession = session(buyer);
+        String path = "/api/v1/showtimes/" + screening + "/holds";
+        List<String> invalidBodies = List.of(
+            "{\"seatIds\":[]}",
+            "{\"seatIds\":[null]}",
+            "{\"seatIds\":[0]}",
+            "{\"seatIds\":[-1]}",
+            "{\"seatIds\":[" + seat + "," + seat + "]}"
+        );
+
+        for (String body : invalidBodies) {
+            mvc.perform(post(path).with(user(buyer)).session(buyerSession).with(csrf())
+                    .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest());
+        }
+
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+        assertEquals(0, db.queryForObject(
+            "SELECT count(*) FROM seat_hold WHERE screening_id=?",
+            Integer.class, screening));
+    }
+
+    @Test
+    void releasingUnknownOrAlreadyReleasedHoldReturnsSafeStatus() throws Exception {
+        long screening = schedule();
+        AccountPrincipal buyer = customerPrincipal();
+        var buyerSession = session(buyer);
+
+        mvc.perform(delete("/api/v1/holds/9223372036854775807")
+                .with(user(buyer)).session(buyerSession).with(csrf()))
+            .andExpect(status().isNotFound());
+
+        var hold = holds.create(buyer.accountId(), screening, List.of(seat));
+        holds.release(buyer.accountId(), hold.holdId());
+
+        mvc.perform(delete("/api/v1/holds/" + hold.holdId())
+                .with(user(buyer)).session(buyerSession).with(csrf()))
+            .andExpect(status().isConflict());
+
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+    }
+
+    @Test
+    void holdCreationIsRejectedAfterScreeningStarts() throws Exception {
+        long screening = schedule();
+        db.update("UPDATE screening SET starts_at=now()-interval '1 minute' WHERE screening_id=?", screening);
+        AccountPrincipal buyer = customerPrincipal();
+
+        mvc.perform(post("/api/v1/showtimes/" + screening + "/holds")
+                .with(user(buyer)).session(session(buyer)).with(csrf())
+                .contentType("application/json")
+                .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isNotFound());
+
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
     }
 
 }
