@@ -91,12 +91,26 @@ public class SeatHoldService {
     }
 
     @Transactional
-    public void release(long customerId,long holdId) {
-        var rows=db.query("SELECT screening_id,status FROM seat_hold WHERE hold_id=? AND owner_id=? FOR UPDATE",
-            (rs,n)->Map.of("screeningId",rs.getLong(1),"status",rs.getString(2)),holdId,customerId);
+    public boolean release(long customerId,long holdId) {
+        var owned=db.query(
+            "SELECT screening_id FROM seat_hold WHERE hold_id=? AND owner_id=?",
+            (rs,n)->rs.getLong(1),holdId,customerId);
+        if (owned.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Seat hold was not found.");
+
+        long screeningId=owned.getFirst();
+        db.query("SELECT screening_id FROM screening WHERE screening_id=? FOR UPDATE",
+            (rs,n)->rs.getLong(1),screeningId);
+        expire(screeningId);
+
+        var rows=db.query(
+            "SELECT status FROM seat_hold WHERE hold_id=? AND owner_id=? FOR UPDATE",
+            (rs,n)->rs.getString(1),holdId,customerId);
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Seat hold was not found.");
-        if (!"ACTIVE".equals(rows.getFirst().get("status")))
+        String status=rows.getFirst();
+        if ("EXPIRED".equals(status)) return true;
+        if (!"ACTIVE".equals(status))
             throw new ResponseStatusException(CONFLICT,"This seat hold is no longer active.");
+
         db.update("""
             UPDATE screening_seat inventory SET state='AVAILABLE'
             FROM hold_line line WHERE line.hold_id=? AND line.screening_id=inventory.screening_id
@@ -104,6 +118,7 @@ public class SeatHoldService {
             """,holdId);
         db.update("UPDATE hold_line SET status='RELEASED' WHERE hold_id=? AND status='ACTIVE'",holdId);
         db.update("UPDATE seat_hold SET status='RELEASED' WHERE hold_id=?",holdId);
+        return false;
     }
 
     private void expire(long screeningId) {

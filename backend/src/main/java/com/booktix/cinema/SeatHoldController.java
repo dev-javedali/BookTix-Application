@@ -36,8 +36,8 @@ public class SeatHoldController {
     public ApiResponse<Void> release(@PathVariable long id,@AuthenticationPrincipal AccountPrincipal principal) {
         if (principal==null || !"CUSTOMER".equals(principal.role()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Customer account required.");
-        holds.release(principal.accountId(),id);
-        return ApiResponse.ok("Seat hold released",null);
+        boolean expired=holds.release(principal.accountId(),id);
+        return ApiResponse.ok(expired ? "Seat hold had expired and was cleared" : "Seat hold released",null);
     }
 
     public record CreateHoldRequest(@NotEmpty @Size(max=12) List<@NotNull @Positive Long> seatIds) {}
