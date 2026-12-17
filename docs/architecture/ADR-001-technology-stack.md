@@ -33,14 +33,14 @@ Boot backend and a PostgreSQL relational database.
 
 | Layer | Technology | Version / Configuration |
 |---|---|---|
-| Frontend | React | Version to be finalized in B05 |
-| Frontend runtime | Node.js | 22 |
+| Frontend | React | 19.3.1 |
+| Frontend runtime | Node.js | 24 (CI baseline) |
 | Frontend build | npm | Lockfile-managed |
-| Backend | Spring Boot | Version to be finalized in B05 |
+| Backend | Spring Boot | 4.2.0 |
 | Programming language | Java | 21 |
 | Backend build | Apache Maven | Maven project |
 | ORM | Spring Data JPA / Hibernate | Compatible stable version |
-| Database | PostgreSQL | Version to be finalized in B05 |
+| Database | PostgreSQL | 17 |
 | API | REST | HTTP / JSON |
 | Authentication | Server-managed sessions | Secure session handling |
 
@@ -177,7 +177,7 @@ The following activities will follow this ADR:
 
 End of ADR-001
 
-## Architecture Review Addendum — B04
+## Architecture Review Addendum â€” B04
 
 ### Additional Technology Decisions
 
@@ -190,5 +190,28 @@ End of ADR-001
 | CI/CD | GitHub Actions | Automated build and verification |
 
 These decisions complement the approved architecture baseline.
-Exact dependency versions and implementation configuration will be
-finalized during B05.
+The B05 implementation baseline uses the versions recorded above.
+Future version changes require an implementation and compatibility review.
+
+## 12. B05 Implementation Baseline
+
+The following versions have been established by the B05 project setup:
+
+| Component | Configuration |
+|---|---|
+| React | 19.3.1 |
+| Node.js | 24 |
+| Spring Boot | 4.2.0 |
+| Java | 21 |
+| Apache Maven | 3.10.2 |
+| PostgreSQL | 17 |
+| Flyway | PostgreSQL database migration support |
+| Spring Security | Application security |
+| Docker | Containerized development environment |
+| GitHub Actions | Automated CI |
+
+The Maven Wrapper and npm lockfile are maintained in their
+respective project directories.
+
+These values describe the current implementation baseline.
+They do not authorize changes to the approved SRS or SDD.
