@@ -72,6 +72,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/movies", "/api/v1/movies/**").permitAll()
                 .requestMatchers("/api/v1/admin/movies/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/v1/holds/**").hasRole("CUSTOMER")
+                .requestMatchers("/api/v1/holds/**").hasRole("CUSTOMER")
                 .requestMatchers("/api/v1/account/**").hasRole("CUSTOMER")
                 .requestMatchers("/api/v1/admin/**")
                     .hasAnyRole("BRANCH_ADMIN", "SUPER_ADMIN")
