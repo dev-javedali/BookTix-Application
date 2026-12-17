@@ -140,13 +140,17 @@ public class MovieRepository {
             request.language(), request.genre(), request.trailerUrl(), movieId) == 1;
     }
 
+    public void lockMovie(long id) {
+        jdbcTemplate.queryForList("SELECT movie_id FROM movie WHERE movie_id=? FOR UPDATE", id);
+    }
+
     public boolean hasScheduledScreenings(long movieId) {
         Boolean exists = jdbcTemplate.queryForObject("""
             SELECT EXISTS (
                 SELECT 1
                 FROM screening
                 WHERE movie_id = ?
-                  AND status = 'SCHEDULED'
+                  AND status IN ('SCHEDULED','ACTIVE')
                   AND ends_at > CURRENT_TIMESTAMP
             )
             """, Boolean.class, movieId);

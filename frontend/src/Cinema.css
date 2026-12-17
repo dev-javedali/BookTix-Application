@@ -1,0 +1,127 @@
+.cinema {
+  overflow-wrap: anywhere;
+}
+.cinema.times {
+  margin: 0 auto 20px;
+}
+.cinema fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.cinema .cin-row,
+.cin-seats {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: end;
+  margin: 14px 0;
+}
+.cinema label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 155px;
+  min-width: 0;
+  color: #49564e;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.cinema :is(input, select, textarea) {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #ced6d0;
+  background: white;
+  border-radius: 9px;
+  min-height: 42px;
+  color: #242927;
+}
+.cinema textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+.cinema button {
+  min-height: 42px;
+  padding: 10px 15px;
+  background: #28463e;
+  color: white;
+  border: 0;
+  border-radius: 9px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cinema button:hover,
+.cinema button[aria-pressed='true'] {
+  background: #a94830;
+}
+.cinema button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.cinema h3 {
+  margin: 24px 0 8px;
+  font-size: 1.05rem;
+}
+.cinema summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-weight: 600;
+  color: #954127;
+}
+.cinema code {
+  display: block;
+  padding: 12px;
+  background: #f7eee9;
+}
+.cinema [role='status'] {
+  color: #943c25;
+}
+.show-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 22px;
+  border-top: 1px solid #e0e6e1;
+  padding: 18px 0 5px;
+}
+.show-card strong {
+  color: #a94830;
+  font-size: 1.25rem;
+}
+.show-card p {
+  margin: 4px 0;
+  color: #56635c;
+  font-size: 0.88rem;
+}
+@media (max-width: 550px) {
+  .show-card {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .cinema .cin-row > * {
+    width: 100%;
+  }
+}
+.seat-preview {
+  grid-column: 1 / -1;
+}
+.cin-seats span {
+  border-radius: 6px;
+  background: #ece9e6;
+  color: #514d4a;
+  padding: 8px;
+  font-size: 0.78rem;
+}
+.cin-seats span[data-state='AVAILABLE'] {
+  background: #dff3e6;
+  color: #125535;
+}
+.cin-seats span[data-state='HELD'] {
+  background: #fff1c6;
+  color: #755310;
+}
+.cin-seats span[data-state='BOOKED'] {
+  background: #ffe1d9;
+  color: #8e3523;
+}

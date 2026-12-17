@@ -82,7 +82,11 @@ public class MovieService {
     public MovieDetails update(long movieId, MovieWriteRequest request) {
         MovieDetails normalized = normalize(request);
         validateTrailerUrl(normalized.trailerUrl());
-        getManagedMovie(movieId);
+        movieRepository.lockMovie(movieId);
+        if (getManagedMovie(movieId).durationMin() != normalized.durationMin()
+                && movieRepository.hasScheduledScreenings(movieId)) {
+            throw new InvalidMovieException("Duration cannot change while shows are scheduled");
+        }
         ensureNotDuplicate(normalized, movieId);
         if (!movieRepository.update(movieId, normalized)) {
             throw new MovieNotFoundException(movieId);
@@ -92,6 +96,7 @@ public class MovieService {
 
     @Transactional
     public void setStatus(long movieId, MovieStatus status) {
+        movieRepository.lockMovie(movieId);
         MovieDetails movie = getManagedMovie(movieId);
         if (MovieStatus.INACTIVE.name().equals(status.name())
             && "ACTIVE".equals(movie.status())
