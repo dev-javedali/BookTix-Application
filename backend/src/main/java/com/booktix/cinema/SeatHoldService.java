@@ -1,0 +1,126 @@
+package com.booktix.cinema;
+
+import java.math.BigDecimal;
+import java.sql.Statement;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.StringJoiner;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCreator;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import static org.springframework.http.HttpStatus.*;
+
+@Service
+public class SeatHoldService {
+    private static final int HOLD_MINUTES = 8;
+    private static final int MAX_SEATS = 12;
+    private final JdbcTemplate db;
+
+    public SeatHoldService(JdbcTemplate db) { this.db = db; }
+
+    @Transactional
+    public List<Map<String,Object>> seats(long screeningId) {
+        expire(screeningId);
+        return db.queryForList("""
+            SELECT seat.seat_id, seat.label, seat.seat_type, inventory.state
+            FROM screening_seat inventory
+            JOIN seat ON seat.seat_id=inventory.seat_id AND seat.screen_id=inventory.screen_id
+            JOIN screening show ON show.screening_id=inventory.screening_id
+            JOIN screen room ON room.screen_id=show.screen_id
+            JOIN cinema_branch branch ON branch.branch_id=room.branch_id
+            JOIN city ON city.city_id=branch.city_id
+            JOIN movie ON movie.movie_id=show.movie_id
+            WHERE inventory.screening_id=? AND seat.status='ACTIVE'
+              AND show.status IN ('SCHEDULED','ACTIVE') AND show.starts_at>now()
+              AND room.status='ACTIVE' AND branch.status='ACTIVE' AND city.status='ACTIVE' AND movie.status='ACTIVE'
+            ORDER BY seat.label
+            """, screeningId);
+    }
+
+    @Transactional
+    public HoldResult create(long customerId, long screeningId, List<Long> ids) {
+        if (ids == null || ids.isEmpty() || ids.size()>MAX_SEATS
+                || ids.stream().anyMatch(id -> id==null || id<=0)
+                || ids.stream().distinct().count()!=ids.size())
+            throw new ResponseStatusException(BAD_REQUEST, "Choose between 1 and 12 different seats.");
+        var shows = db.query("""
+            SELECT screen_id,price FROM screening
+            WHERE screening_id=? AND status IN ('SCHEDULED','ACTIVE') AND starts_at>now()
+            FOR UPDATE
+            """, (rs,n) -> new Show(rs.getLong(1),rs.getBigDecimal(2)), screeningId);
+        if (shows.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Showtime is no longer available.");
+        expire(screeningId);
+        Show show=shows.getFirst();
+        StringJoiner marks=new StringJoiner(",");
+        ids.forEach(x -> marks.add("?"));
+        List<Object> args=new ArrayList<>();
+        args.add(screeningId); args.add(show.screenId()); args.addAll(ids);
+        List<Long> available=db.query(
+            "SELECT seat_id FROM screening_seat WHERE screening_id=? AND screen_id=? AND seat_id IN ("+marks+") AND state='AVAILABLE' ORDER BY seat_id FOR UPDATE",
+            (rs,n)->rs.getLong(1),args.toArray());
+        if (available.size()!=ids.size())
+            throw new ResponseStatusException(CONFLICT,"One or more selected seats are no longer available.");
+        OffsetDateTime expiry=OffsetDateTime.now().plusMinutes(HOLD_MINUTES);
+        KeyHolder key=new GeneratedKeyHolder();
+        PreparedStatementCreator insert=connection -> {
+            var ps=connection.prepareStatement(
+                "INSERT INTO seat_hold(owner_id,screening_id,expires_at,status) VALUES (?,?,?,'ACTIVE')",
+                Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1,customerId); ps.setLong(2,screeningId); ps.setObject(3,expiry); return ps;
+        };
+        db.update(insert,key);
+        Number generated=key.getKey();
+        if (generated==null) throw new IllegalStateException("Could not create seat hold.");
+        long holdId=generated.longValue();
+        for (Long id:ids) {
+            db.update("INSERT INTO hold_line(hold_id,screening_id,screen_id,seat_id,price,status) VALUES (?,?,?,?,?,'ACTIVE')",
+                holdId,screeningId,show.screenId(),id,show.price());
+            if (db.update("UPDATE screening_seat SET state='HELD' WHERE screening_id=? AND seat_id=? AND state='AVAILABLE'",
+                screeningId,id)!=1) throw new ResponseStatusException(CONFLICT,"A selected seat was just taken.");
+        }
+        List<String> labels=db.queryForList(
+            "SELECT seat.label FROM hold_line line JOIN seat ON seat.seat_id=line.seat_id WHERE line.hold_id=? ORDER BY seat.label",
+            String.class,holdId);
+        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels);
+    }
+
+    @Transactional
+    public void release(long customerId,long holdId) {
+        var rows=db.query("SELECT screening_id,status FROM seat_hold WHERE hold_id=? AND owner_id=? FOR UPDATE",
+            (rs,n)->Map.of("screeningId",rs.getLong(1),"status",rs.getString(2)),holdId,customerId);
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Seat hold was not found.");
+        if (!"ACTIVE".equals(rows.getFirst().get("status")))
+            throw new ResponseStatusException(CONFLICT,"This seat hold is no longer active.");
+        db.update("""
+            UPDATE screening_seat inventory SET state='AVAILABLE'
+            FROM hold_line line WHERE line.hold_id=? AND line.screening_id=inventory.screening_id
+              AND line.seat_id=inventory.seat_id AND inventory.state='HELD'
+            """,holdId);
+        db.update("UPDATE hold_line SET status='RELEASED' WHERE hold_id=? AND status='ACTIVE'",holdId);
+        db.update("UPDATE seat_hold SET status='RELEASED' WHERE hold_id=?",holdId);
+    }
+
+    private void expire(long screeningId) {
+        db.update("""
+            UPDATE screening_seat inventory SET state='AVAILABLE'
+            WHERE inventory.screening_id=? AND inventory.state='HELD'
+              AND EXISTS (SELECT 1 FROM hold_line line JOIN seat_hold hold ON hold.hold_id=line.hold_id
+                WHERE line.screening_id=inventory.screening_id AND line.seat_id=inventory.seat_id
+                  AND line.status='ACTIVE' AND hold.status='ACTIVE' AND hold.expires_at<=now())
+            """,screeningId);
+        db.update("""
+            UPDATE hold_line SET status='RELEASED' WHERE screening_id=? AND status='ACTIVE'
+              AND hold_id IN (SELECT hold_id FROM seat_hold WHERE screening_id=? AND status='ACTIVE' AND expires_at<=now())
+            """,screeningId,screeningId);
+        db.update("UPDATE seat_hold SET status='EXPIRED' WHERE screening_id=? AND status='ACTIVE' AND expires_at<=now()",screeningId);
+    }
+
+    private record Show(long screenId,BigDecimal price) {}
+    public record HoldResult(long holdId,OffsetDateTime expiresAt,BigDecimal total,List<String> seats) {}
+}
