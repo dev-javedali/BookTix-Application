@@ -99,7 +99,7 @@ public class SeatHoldService {
             "SELECT seat.label FROM hold_line line JOIN seat ON seat.seat_id=line.seat_id WHERE line.hold_id=? ORDER BY seat.label",
             String.class,holdId);
         List<Long> seatIds=db.queryForList("SELECT seat_id FROM hold_line WHERE hold_id=? AND status='ACTIVE' ORDER BY seat_id",Long.class,holdId);
-        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds);
+        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds,false);
     }
 
     @Transactional
@@ -125,6 +125,12 @@ public class SeatHoldService {
             """,(rs,n)->new Show(rs.getLong(1),rs.getBigDecimal(2)),screeningId);
         if (shows.isEmpty()) {
             expire(screeningId);
+            var terminal=db.query(
+                "SELECT status,expires_at FROM seat_hold WHERE hold_id=? AND owner_id=? FOR UPDATE",
+                (rs,n)->Map.entry(rs.getString(1),rs.getObject(2,OffsetDateTime.class)),holdId,customerId);
+            if (terminal.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Seat hold was not found.");
+            if ("EXPIRED".equals(terminal.getFirst().getKey()))
+                return new HoldResult(holdId,terminal.getFirst().getValue(),BigDecimal.ZERO,List.of(),List.of(),true);
             throw new ResponseStatusException(NOT_FOUND,"Showtime is no longer available.");
         }
         expire(screeningId);
@@ -134,13 +140,15 @@ public class SeatHoldService {
             (rs,n)->Map.entry(rs.getString(1),rs.getObject(2,OffsetDateTime.class)),holdId,customerId);
         if (holdRows.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Seat hold was not found.");
         var hold=holdRows.getFirst();
+        OffsetDateTime expiry=hold.getValue();
+        if ("EXPIRED".equals(hold.getKey()))
+            return new HoldResult(holdId,expiry,BigDecimal.ZERO,List.of(),List.of(),true);
         if (!"ACTIVE".equals(hold.getKey()))
             throw new ResponseStatusException(CONFLICT,"This seat hold is no longer active.");
-        OffsetDateTime expiry=hold.getValue();
         OffsetDateTime now=db.queryForObject("SELECT now()",OffsetDateTime.class);
         if (expiry==null || !expiry.isAfter(now)) {
             expire(screeningId);
-            throw new ResponseStatusException(CONFLICT,"The seat hold has expired.");
+            return new HoldResult(holdId,expiry,BigDecimal.ZERO,List.of(),List.of(),true);
         }
 
         Show show=shows.getFirst();
@@ -189,7 +197,7 @@ public class SeatHoldService {
             +"WHERE line.hold_id=? AND line.status='ACTIVE' ORDER BY seat.label",String.class,holdId);
         List<Long> seatIds=db.queryForList(
             "SELECT seat_id FROM hold_line WHERE hold_id=? AND status='ACTIVE' ORDER BY seat_id",Long.class,holdId);
-        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds);
+        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds,false);
     }
 
     private void validateSeatIds(List<Long> ids) {
@@ -251,5 +259,5 @@ public class SeatHoldService {
     }
 
     private record Show(long screenId,BigDecimal price) {}
-    public record HoldResult(long holdId,OffsetDateTime expiresAt,BigDecimal total,List<String> seats,List<Long> seatIds) {}
+    public record HoldResult(long holdId,OffsetDateTime expiresAt,BigDecimal total,List<String> seats,List<Long> seatIds,boolean expired) {}
 }
