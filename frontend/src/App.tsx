@@ -1,3 +1,4 @@
+import { BookingHistory } from './Tickets'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
@@ -457,6 +458,7 @@ function App() {
 
         {activeSection === 'account' && account?.role === 'CUSTOMER' && (
           <section className="dashboard" aria-label="Customer account">
+            <BookingHistory key={account.accountId} />
             <article className="panel">
               <div className="panel-heading">
                 <div>

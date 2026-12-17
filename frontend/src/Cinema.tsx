@@ -1,3 +1,4 @@
+import { Admission } from './Tickets'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, apiRequest } from './api'
@@ -131,7 +132,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
         setMessage('Payment declined. Retry before the original hold expires.')
       } else {
         setHold(undefined)
-        setReceipt('Booking #' + result.bookingId + ' confirmed · PKR ' + result.total.toFixed(2))
+        setReceipt('Booking #' + result.bookingId + ' confirmed · PKR ' + result.total.toFixed(2) + ' · Open Account → Booking history for QR and PDF tickets.')
         await load()
       }
     } catch (error) {
@@ -686,6 +687,10 @@ export function CinemaDesk({ global }: { global: boolean }) {
                 ) : (
                   branch.status === 'ACTIVE' && (
                     <>
+                      <details>
+                        <summary>Ticket admission</summary>
+                        <Admission branch={branch.branch_id} />
+                      </details>
                       <details>
                         <summary>Branch movie descriptions</summary>
                         {details.movies.map((m) => (
