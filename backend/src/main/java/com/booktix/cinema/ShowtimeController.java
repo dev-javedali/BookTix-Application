@@ -17,25 +17,6 @@ public class ShowtimeController {
         this.db = db;
     }
 
-    @GetMapping("/api/v1/showtimes/{id}/seats")
-    public ApiResponse<?> seats(@PathVariable long id) {
-        return ApiResponse.ok(
-                "Screening inventory",
-                db.queryForList(
-                        """
-                        SELECT seat.label, seat.seat_type, i.state
-                        FROM screening_seat i JOIN seat ON seat.seat_id=i.seat_id
-                        JOIN screening s ON s.screening_id=i.screening_id
-                        JOIN screen r ON r.screen_id=s.screen_id
-                        JOIN cinema_branch b ON b.branch_id=r.branch_id
-                        JOIN city c ON c.city_id=b.city_id JOIN movie m ON m.movie_id=s.movie_id
-                        WHERE s.screening_id=? AND s.status IN ('SCHEDULED','ACTIVE') AND s.starts_at>now()
-                          AND r.status='ACTIVE' AND b.status='ACTIVE' AND c.status='ACTIVE' AND m.status='ACTIVE'
-                        ORDER BY seat.label
-                        """,
-                        id));
-    }
-
     @GetMapping("/api/v1/showtimes")
     public ApiResponse<?> find(
             @RequestParam LocalDate date,

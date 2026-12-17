@@ -1,0 +1,44 @@
+package com.booktix.cinema;
+
+import com.booktix.identity.ApiResponse;
+import com.booktix.security.AccountPrincipal;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/v1")
+public class SeatHoldController {
+    private final SeatHoldService holds;
+    public SeatHoldController(SeatHoldService holds) { this.holds=holds; }
+
+    @GetMapping("/showtimes/{id}/seats")
+    public ApiResponse<?> seats(@PathVariable long id) {
+        return ApiResponse.ok("Screening inventory",holds.seats(id));
+    }
+
+    @PostMapping("/showtimes/{id}/holds")
+    public ApiResponse<SeatHoldService.HoldResult> create(@PathVariable long id,
+            @AuthenticationPrincipal AccountPrincipal principal,@Valid @RequestBody CreateHoldRequest request) {
+        if (principal==null || !"CUSTOMER".equals(principal.role()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Customer account required.");
+        return ApiResponse.ok("Seats held temporarily",holds.create(principal.accountId(),id,request.seatIds()));
+    }
+
+    @DeleteMapping("/holds/{id}")
+    public ApiResponse<Void> release(@PathVariable long id,@AuthenticationPrincipal AccountPrincipal principal) {
+        if (principal==null || !"CUSTOMER".equals(principal.role()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Customer account required.");
+        holds.release(principal.accountId(),id);
+        return ApiResponse.ok("Seat hold released",null);
+    }
+
+    public record CreateHoldRequest(@NotEmpty @Size(max=12) List<@NotNull @Positive Long> seatIds) {}
+}
