@@ -632,10 +632,9 @@ class CinemaIntegrationTests {
             String.class, screening, seat));
     }
 
-    @Test
-    void holdCreationRejectsScreeningWhenCinemaBranchIsInactive() throws Exception {
+    private void assertInactiveParentRejectsHold(String updateSql, long entityId) throws Exception {
         long screening = schedule();
-        db.update("UPDATE cinema_branch SET status='INACTIVE' WHERE branch_id=?", branch);
+        db.update(updateSql, entityId);
         AccountPrincipal buyer = customerPrincipal();
 
         mvc.perform(get("/api/v1/showtimes/" + screening + "/seats"))
@@ -656,6 +655,30 @@ class CinemaIntegrationTests {
         assertEquals("AVAILABLE", db.queryForObject(
             "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
             String.class, screening, seat));
+    }
+
+    @Test
+    void holdCreationRejectsScreeningWhenCinemaBranchIsInactive() throws Exception {
+        assertInactiveParentRejectsHold(
+            "UPDATE cinema_branch SET status='INACTIVE' WHERE branch_id=?", branch);
+    }
+
+    @Test
+    void holdCreationRejectsScreeningWhenScreenIsInactive() throws Exception {
+        assertInactiveParentRejectsHold(
+            "UPDATE screen SET status='INACTIVE' WHERE screen_id=?", screen);
+    }
+
+    @Test
+    void holdCreationRejectsScreeningWhenCityIsInactive() throws Exception {
+        assertInactiveParentRejectsHold(
+            "UPDATE city SET status='INACTIVE' WHERE city_id=?", city);
+    }
+
+    @Test
+    void holdCreationRejectsScreeningWhenMovieIsInactive() throws Exception {
+        assertInactiveParentRejectsHold(
+            "UPDATE movie SET status='INACTIVE' WHERE movie_id=?", movie);
     }
 
 }
