@@ -36,7 +36,7 @@ public class SeatHoldService {
             JOIN cinema_branch branch ON branch.branch_id=room.branch_id
             JOIN city ON city.city_id=branch.city_id
             JOIN movie ON movie.movie_id=show.movie_id
-            WHERE inventory.screening_id=? AND seat.status='ACTIVE'
+            WHERE inventory.screening_id=?
               AND show.status IN ('SCHEDULED','ACTIVE') AND show.starts_at>now()
               AND room.status='ACTIVE' AND branch.status='ACTIVE' AND city.status='ACTIVE' AND movie.status='ACTIVE'
             ORDER BY seat.label
@@ -71,7 +71,7 @@ public class SeatHoldService {
         PreparedStatementCreator insert=connection -> {
             var ps=connection.prepareStatement(
                 "INSERT INTO seat_hold(owner_id,screening_id,expires_at,status) VALUES (?,?,?,'ACTIVE')",
-                Statement.RETURN_GENERATED_KEYS);
+                new String[] { "hold_id" });
             ps.setLong(1,customerId); ps.setLong(2,screeningId); ps.setObject(3,expiry); return ps;
         };
         db.update(insert,key);
