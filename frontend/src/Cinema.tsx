@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { apiRequest } from './api'
+import { ApiError, apiRequest } from './api'
 import type { AccountProfile } from './api'
 import './Cinema.css'
 
@@ -48,10 +48,32 @@ type Details = {
   policies: { version: number; cancellation: number; transfer: number; decision: string }[]
 }
 
-function SeatPreview({ id, account }: { id: number; account: AccountProfile | null }) {
+type SeatHold = { holdId: number; expiresAt: string; total: number; seats: string[] }
+
+function readSession<T>(key: string): T | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? 'null')
+  } catch {
+    return null
+  }
+}
+
+type PendingPayment = { holdId: number; key: string; simulation: 'APPROVE' | 'DECLINE' }
+
+function SeatPreview({ show, date, account }: { show: Listing; date: string; account: AccountProfile | null }) {
+  const id = show.screening_id
+  const storageKey = 'booktix.checkout.' + account?.accountId + '.' + id
+  const [pending, setPending] = useState(() => readSession<PendingPayment>(storageKey))
+  const holdKey = storageKey + '.hold'
+  const [receipt, setReceipt] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
   const [seats,setSeats]=useState<{seat_id:number;label:string;seat_type:string;state:string}[]>([])
   const [selected,setSelected]=useState<number[]>([])
-  const [hold,setHold]=useState<{holdId:number;expiresAt:string;total:number;seats:string[]}>()
+  const [hold, setHold] = useState(() => readSession<SeatHold>(holdKey) ?? undefined)
+  useEffect(() => {
+    if (hold) sessionStorage.setItem(holdKey, JSON.stringify(hold))
+    else sessionStorage.removeItem(holdKey)
+  }, [hold, holdKey])
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
 
@@ -77,10 +99,10 @@ function SeatPreview({ id, account }: { id: number; account: AccountProfile | nu
   async function createHold() {
     setBusy(true)
     try {
-      const result=await apiRequest<{holdId:number;expiresAt:string;total:number;seats:string[]}>(
+      const result=await apiRequest<SeatHold>(
         '/api/v1/showtimes/'+id+'/holds',{method:'POST',body:{seatIds:selected}})
-      setHold(result); setSelected([]); await load(); setMessage('Seats held temporarily. Continue to checkout before expiry.')
-    } catch(e) { setMessage(errorText(e)); await load() }
+      setConfirmed(false); setReceipt(''); setHold(result); setSelected([]); await load(); setMessage('Seats held temporarily. Continue to checkout before expiry.')
+    } catch(e) { await load(); setMessage(errorText(e)) }
     finally { setBusy(false) }
   }
   async function releaseHold() {
@@ -90,6 +112,39 @@ function SeatPreview({ id, account }: { id: number; account: AccountProfile | nu
     catch(e) { setMessage(errorText(e)) }
     finally { setBusy(false) }
   }
+  async function pay(attempt: PendingPayment) {
+    setBusy(true)
+    setMessage('')
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(attempt))
+      setPending(attempt)
+      const result = await apiRequest<{ bookingId: number | null; total: number }>(
+        '/api/v1/holds/' + attempt.holdId + '/checkout', {
+          method: 'POST',
+          requestKey: attempt.key,
+          body: { branchId: show.branch_id, simulation: attempt.simulation },
+        },
+      )
+      sessionStorage.removeItem(storageKey)
+      setPending(null)
+      if (result.bookingId === null) {
+        setMessage('Payment declined. Retry before the original hold expires.')
+      } else {
+        setHold(undefined)
+        setReceipt('Booking #' + result.bookingId + ' confirmed · PKR ' + result.total.toFixed(2))
+        await load()
+      }
+    } catch (error) {
+      if (error instanceof ApiError && [400, 404, 409].includes(error.status)) {
+        sessionStorage.removeItem(storageKey)
+        setPending(null)
+      }
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <details className="seat-preview" onToggle={e=>{if(e.currentTarget.open) void load()}}>
     <summary>Select seats</summary>
     {!account && <p>Sign in with a customer account to select seats.</p>}
@@ -99,20 +154,43 @@ function SeatPreview({ id, account }: { id: number; account: AccountProfile | nu
       <div className="cin-seats seat-picker">{seats.map(seat=>{
         const chosen=selected.includes(seat.seat_id)
         return <button type="button" key={seat.seat_id} data-state={chosen?'SELECTED':seat.state}
-          aria-pressed={chosen} disabled={busy||!!hold||(seat.state!=='AVAILABLE'&&!chosen)}
+          aria-pressed={chosen} disabled={busy||!!pending||!!hold||(seat.state!=='AVAILABLE'&&!chosen)}
           onClick={()=>setSelected(current=>chosen?current.filter(x=>x!==seat.seat_id):current.length<12?[...current,seat.seat_id]:current)}>
           {seat.label}<small>{seat.seat_type}</small>
         </button>
       })}</div>
       <p>{selected.length}/12 seats selected</p>
-      <button type="button" disabled={busy||!selected.length||!!hold} onClick={()=>void createHold()}>
+      <button type="button" disabled={busy||!!pending||!selected.length||!!hold} onClick={()=>void createHold()}>
         {busy?'Please wait…':'Hold selected seats'}
       </button>
       {hold && <div className="hold-summary"><b>Hold #{hold.holdId}</b> · {hold.seats.join(', ')} · PKR {Number(hold.total).toFixed(2)}
         <p>Expires: {new Date(hold.expiresAt).toLocaleString()}</p>
-        <button type="button" disabled={busy} onClick={()=>void releaseHold()}>Release hold</button>
+        <p>{show.title} · {date} · {show.time} PKT · {show.screen}</p>
+        <label>
+          <input type="checkbox" checked={confirmed} disabled={busy || !!pending}
+            onChange={event => setConfirmed(event.target.checked)} />
+          I confirm {show.city} · {show.branch}
+        </label>
+        <p>Simulated payment only. No money will be charged.</p>
+        {!pending && <div className="checkout-actions">
+          <button type="button" disabled={busy || !confirmed}
+            onClick={() => void pay({ holdId: hold.holdId, key: crypto.randomUUID(), simulation: 'APPROVE' })}>
+            Confirm booking · PKR {hold.total.toFixed(2)}
+          </button>
+          <button type="button" disabled={busy || !confirmed}
+            onClick={() => void pay({ holdId: hold.holdId, key: crypto.randomUUID(), simulation: 'DECLINE' })}>
+            Simulate decline
+          </button>
+          <button type="button" disabled={busy} onClick={() => void releaseHold()}>Release hold</button>
+        </div>}
       </div>}
     </>}
+    {pending && account?.role === 'CUSTOMER' && (
+      <button type="button" disabled={busy} onClick={() => void pay(pending)}>
+        {busy ? 'Processing…' : 'Retry interrupted request'}
+      </button>
+    )}
+    {receipt && <p role="status">{receipt}</p>}
     <span role="status">{message}</span>
     <button type="button" disabled={busy} onClick={()=>void load()}>Refresh seats</button>
   </details>
@@ -238,7 +316,7 @@ export function Showtimes({ account }: { account: AccountProfile | null }) {
                         PKR {s.price.toFixed(2)}
                         <p>{s.available ? s.available + ' available' : 'No seats available'}</p>
                       </div>
-                      <SeatPreview id={s.screening_id} account={account} />
+                      <SeatPreview key={account?.accountId ?? 'guest'} show={s} date={date} account={account} />
                     </article>
                   )))}
       </div>

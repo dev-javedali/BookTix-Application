@@ -60,10 +60,11 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; requestKey?: string } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET'
   const headers = new Headers()
+  if (options.requestKey) headers.set('Idempotency-Key', options.requestKey)
   let body: BodyInit | undefined
 
   if (options.body !== undefined) {
