@@ -379,6 +379,20 @@ class CinemaIntegrationTests {
     }
 
     @Test
+    void inactiveSeatIsNotListedOrHeld() {
+        long screening=schedule();
+        long customerId=customer();
+        db.update("UPDATE seat SET status='INACTIVE' WHERE seat_id=?",seat);
+
+        assertTrue(holds.seats(screening).isEmpty());
+        assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,List.of(seat)));
+        assertEquals(0,db.queryForObject(
+            "SELECT count(*) FROM seat_hold WHERE screening_id=?",Integer.class,screening));
+        assertEquals("AVAILABLE",db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
+    }
+
+    @Test
     void holdLimitAndDuplicateSeatIdsAreRejected() {
         long screening=schedule();
         long customerId=customer();
