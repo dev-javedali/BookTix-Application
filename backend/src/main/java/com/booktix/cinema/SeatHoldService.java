@@ -50,9 +50,16 @@ public class SeatHoldService {
                 || ids.stream().distinct().count()!=ids.size())
             throw new ResponseStatusException(BAD_REQUEST, "Choose between 1 and 12 different seats.");
         var shows = db.query("""
-            SELECT screen_id,price FROM screening
-            WHERE screening_id=? AND status IN ('SCHEDULED','ACTIVE') AND starts_at>now()
-            FOR UPDATE
+            SELECT s.screen_id,s.price
+            FROM screening s
+            JOIN screen room ON room.screen_id=s.screen_id
+            JOIN cinema_branch branch ON branch.branch_id=room.branch_id
+            JOIN city ON city.city_id=branch.city_id
+            JOIN movie ON movie.movie_id=s.movie_id
+            WHERE s.screening_id=? AND s.status IN ('SCHEDULED','ACTIVE') AND s.starts_at>now()
+              AND room.status='ACTIVE' AND branch.status='ACTIVE'
+              AND city.status='ACTIVE' AND movie.status='ACTIVE'
+            FOR UPDATE OF s
             """, (rs,n) -> new Show(rs.getLong(1),rs.getBigDecimal(2)), screeningId);
         if (shows.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Showtime is no longer available.");
         expire(screeningId);
