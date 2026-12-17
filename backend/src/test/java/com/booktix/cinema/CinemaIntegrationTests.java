@@ -858,8 +858,8 @@ class CinemaIntegrationTests {
         var original=holds.create(customerId,screening,List.of(seat));
         db.update("UPDATE screening SET starts_at=now()-interval '1 second' WHERE screening_id=?",screening);
 
-        assertThrows(ResponseStatusException.class,
-            ()->holds.replace(customerId,original.holdId(),List.of(secondSeat)));
+        var expired=holds.replace(customerId,original.holdId(),List.of(secondSeat));
+        assertTrue(expired.expired());
 
         assertEquals("EXPIRED",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,original.holdId()));
         assertEquals("RELEASED",db.queryForObject("SELECT status FROM hold_line WHERE hold_id=?",String.class,original.holdId()));
