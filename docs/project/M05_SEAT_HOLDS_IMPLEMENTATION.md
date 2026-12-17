@@ -22,15 +22,15 @@
 - Customer seat picker now supports replacing a hold, retaining the deadline and showing a countdown based on the server expiry.
 - Added regression tests for 10-minute expiry, replacement success, replacement conflict rollback, early show-start cutoff, show-start release, inactive seats and HTTP replacement.
 
-## Confirmed gap in current implementation
-The existing `SeatHoldService` uses `HOLD_MINUTES = 8`, computes expiry from the application clock, does not cap expiry at show start, and exposes no replacement operation. Existing M04 integration tests assert an eight-minute deadline. M05 will correct these gaps against the approved 600-second requirement.
+## Baseline findings before M05
+The existing `SeatHoldService` uses `HOLD_MINUTES = 8`, computes expiry from the application clock, does not cap expiry at show start, and exposes no replacement operation. Existing M04 integration tests assert an eight-minute deadline. These gaps are the reason for M05 and are being corrected on the feature branch.
 
-## Proposed API delta
+## API contract delta
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
 | PUT | `/api/v1/holds/{holdId}` | Owning customer | Atomically replace the seat set on an active hold without changing its deadline |
 
-Request body remains `{"seatIds":[...]}`. The response returns the same hold ID, original expiry timestamp, server-calculated total and current seat labels.
+Request body remains `{"seatIds":[...]}`. The response returns the same hold ID, original expiry timestamp, server-calculated total, current seat labels and seat IDs.
 
 ## Integrity invariants
 - All seat IDs are unique, positive, active, belong to the screening's screen and exist in screening inventory.
@@ -38,7 +38,7 @@ Request body remains `{"seatIds":[...]}`. The response returns the same hold ID,
 - A successful replacement retains the original `created_at`, `expires_at` and `hold_id`.
 - Deadline uses PostgreSQL time, not client time or application host clock.
 - Effective deadline is `LEAST(created_at + 600 seconds, screening.starts_at)`.
-- At the deadline boundary (`now() >= expires_at`) or screening start, active hold and lines become EXPIRED/RELEASED and seats become AVAILABLE.
+- When expiry cleanup runs on inventory refresh, create, replace or release, a hold at/after its deadline or screening start becomes EXPIRED, its lines become RELEASED and its seats become AVAILABLE.
 - A hold is never created or replaced at/after screening start.
 - The customer cannot modify another customer's hold.
 - A transaction rollback restores all old inventory/hold lines if any replacement step fails.
