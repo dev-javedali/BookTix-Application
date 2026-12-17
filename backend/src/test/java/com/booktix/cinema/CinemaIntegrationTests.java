@@ -381,7 +381,7 @@ class CinemaIntegrationTests {
         long screening=schedule();
         long customerId=customer();
         var result=holds.create(customerId,screening,List.of(seat));
-        db.update("UPDATE seat_hold SET expires_at=now()-interval '1 minute' WHERE hold_id=?",result.holdId());
+        db.update("UPDATE seat_hold SET created_at=now()-interval '10 minutes', expires_at=now()-interval '1 minute' WHERE hold_id=?",result.holdId());
         var inventory=holds.seats(screening);
         assertEquals("AVAILABLE",inventory.getFirst().get("state"));
         assertEquals("EXPIRED",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,result.holdId()));
