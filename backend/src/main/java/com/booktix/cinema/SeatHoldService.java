@@ -36,7 +36,7 @@ public class SeatHoldService {
             JOIN cinema_branch branch ON branch.branch_id=room.branch_id
             JOIN city ON city.city_id=branch.city_id
             JOIN movie ON movie.movie_id=show.movie_id
-            WHERE inventory.screening_id=?
+            WHERE inventory.screening_id=? AND seat.status='ACTIVE'
               AND show.status IN ('SCHEDULED','ACTIVE') AND show.starts_at>now()
               AND room.status='ACTIVE' AND branch.status='ACTIVE' AND city.status='ACTIVE' AND movie.status='ACTIVE'
             ORDER BY seat.label
@@ -124,13 +124,21 @@ public class SeatHoldService {
             FOR UPDATE OF s
             """,(rs,n)->new Show(rs.getLong(1),rs.getBigDecimal(2)),screeningId);
         if (shows.isEmpty()) {
-            expire(screeningId);
-            var terminal=db.query(
-                "SELECT status,expires_at FROM seat_hold WHERE hold_id=? AND owner_id=? FOR UPDATE",
-                (rs,n)->Map.entry(rs.getString(1),rs.getObject(2,OffsetDateTime.class)),holdId,customerId);
+            var terminal=db.query("""
+                SELECT hold.status,hold.expires_at,screening.starts_at
+                FROM seat_hold hold JOIN screening ON screening.screening_id=hold.screening_id
+                WHERE hold.hold_id=? AND hold.owner_id=? FOR UPDATE OF hold
+                """,(rs,n)->new HoldState(rs.getString(1),rs.getObject(2,OffsetDateTime.class),rs.getObject(3,OffsetDateTime.class)),
+                holdId,customerId);
             if (terminal.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Seat hold was not found.");
-            if ("EXPIRED".equals(terminal.getFirst().getKey()))
-                return new HoldResult(holdId,terminal.getFirst().getValue(),BigDecimal.ZERO,List.of(),List.of(),true);
+            HoldState state=terminal.getFirst();
+            OffsetDateTime now=db.queryForObject("SELECT clock_timestamp()",OffsetDateTime.class);
+            if ("EXPIRED".equals(state.status())
+                    || state.expiresAt()==null || !state.expiresAt().isAfter(now)
+                    || !state.startsAt().isAfter(now)) {
+                expireHold(holdId);
+                return new HoldResult(holdId,state.expiresAt(),BigDecimal.ZERO,List.of(),List.of(),true);
+            }
             throw new ResponseStatusException(NOT_FOUND,"Showtime is no longer available.");
         }
         expire(screeningId);
@@ -145,9 +153,9 @@ public class SeatHoldService {
             return new HoldResult(holdId,expiry,BigDecimal.ZERO,List.of(),List.of(),true);
         if (!"ACTIVE".equals(hold.getKey()))
             throw new ResponseStatusException(CONFLICT,"This seat hold is no longer active.");
-        OffsetDateTime now=db.queryForObject("SELECT now()",OffsetDateTime.class);
+        OffsetDateTime now=db.queryForObject("SELECT clock_timestamp()",OffsetDateTime.class);
         if (expiry==null || !expiry.isAfter(now)) {
-            expire(screeningId);
+            expireHold(holdId);
             return new HoldResult(holdId,expiry,BigDecimal.ZERO,List.of(),List.of(),true);
         }
 
@@ -198,6 +206,17 @@ public class SeatHoldService {
         List<Long> seatIds=db.queryForList(
             "SELECT seat_id FROM hold_line WHERE hold_id=? AND status='ACTIVE' ORDER BY seat_id",Long.class,holdId);
         return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds,false);
+    }
+
+    private void expireHold(long holdId) {
+        db.update("""
+            UPDATE screening_seat inventory SET state='AVAILABLE'
+            FROM hold_line line
+            WHERE line.hold_id=? AND line.screening_id=inventory.screening_id
+              AND line.seat_id=inventory.seat_id AND line.status='ACTIVE' AND inventory.state='HELD'
+            """,holdId);
+        db.update("UPDATE hold_line SET status='RELEASED' WHERE hold_id=? AND status='ACTIVE'",holdId);
+        db.update("UPDATE seat_hold SET status='EXPIRED' WHERE hold_id=? AND status='ACTIVE'",holdId);
     }
 
     private void validateSeatIds(List<Long> ids) {
@@ -259,5 +278,6 @@ public class SeatHoldService {
     }
 
     private record Show(long screenId,BigDecimal price) {}
+    private record HoldState(String status,OffsetDateTime expiresAt,OffsetDateTime startsAt) {}
     public record HoldResult(long holdId,OffsetDateTime expiresAt,BigDecimal total,List<String> seats,List<Long> seatIds,boolean expired) {}
 }
