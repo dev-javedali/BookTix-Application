@@ -92,6 +92,14 @@ It records branch purpose, commits, pull requests and integration status.
 - Scope: Cinema branches, staff invitations and assignments, screens, seats, scheduling, pricing, public showtimes, policy review and Flyway V4.
 - Details: [M03 implementation](M03_CINEMA_MANAGEMENT_IMPLEMENTATION.md)
 
+### M04 — Seat selection and temporary holds
+
+- Branch: feat/M04-seat-selection-and-holds
+- Base: M03 merge commit c59f4f6
+- Scope: customer seat selection, eight-minute holds, owner-only release, expiry cleanup, migration indexes and integration tests.
+- Status: implementation committed; automated verification pending.
+- Details: [M04 implementation](M04_SEAT_SELECTION_AND_HOLDS_IMPLEMENTATION.md)
+
 ## Branch Management Policy
 
 1. The main branch is the permanent stable project branch.
