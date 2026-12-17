@@ -14,6 +14,14 @@
 4. Release unconfirmed seats at the earlier of the 600-second deadline or screening start. At or after screening start, reject hold creation/replacement/checkout.
 5. Preserve owner scoping, CSRF, database transaction boundaries, screening-row serialization, inventory row locks and database uniqueness constraints.
 
+## Implementation progress
+- Backend now uses a 10-minute constant and computes the effective expiry from PostgreSQL time, capped by screening start.
+- Added owner-scoped `PUT /api/v1/holds/{holdId}` replacement. It validates the complete new set before changing inventory and retains the same hold ID and expiry.
+- Expiry cleanup releases active lines and seats at hold expiry or screening start.
+- Public inventory, create and replacement paths exclude inactive seats.
+- Customer seat picker now supports replacing a hold, retaining the deadline and showing a countdown based on the server expiry.
+- Added regression tests for 10-minute expiry, replacement success, replacement conflict rollback, early show-start cutoff, show-start release, inactive seats and HTTP replacement.
+
 ## Confirmed gap in current implementation
 The existing `SeatHoldService` uses `HOLD_MINUTES = 8`, computes expiry from the application clock, does not cap expiry at show start, and exposes no replacement operation. Existing M04 integration tests assert an eight-minute deadline. M05 will correct these gaps against the approved 600-second requirement.
 
@@ -36,10 +44,10 @@ Request body remains `{"seatIds":[...]}`. The response returns the same hold ID,
 - A transaction rollback restores all old inventory/hold lines if any replacement step fails.
 
 ## Verification
-- Backend: PostgreSQL integration tests for 599/600/601 seconds, show-start cutoff, replacement success, replacement conflict rollback, ownership, duplicate/foreign/inactive seat rejection and concurrent contention.
+- Added backend integration tests for ten-minute expiry, show-start cutoff, replacement success, replacement conflict rollback, inactive-seat rejection and HTTP replacement. Exact 599/600/601 boundary coverage and measured performance remain additional QA acceptance work.
 - API: customer-only access, CSRF, request validation and safe status codes.
-- Frontend: visible 10-minute countdown and replacement selection; timer remains tied to the server expiry and never resets after replacement.
-- CI: `./mvnw -B clean verify`, frontend lint and build.
+- Frontend: visible countdown and replacement selection; timer remains tied to the server expiry and never resets after replacement.
+- Intermediate CI [50181480784](https://github.com/dev-javedali/BookTix-Application/actions/runs/50181480784) passed 71 backend tests and frontend lint/build at commit `b349eb1c44a98adb0ead21565bc5527941c87d5d`. Later inactive-seat and HTTP endpoint tests are included in a newer candidate run; see QA status report.
 
 ## Out of scope
 Checkout/payment conversion, booking history, QR/PDF tickets and admission belong to the subsequent checkout/admission milestones. No payment behavior is added here.
