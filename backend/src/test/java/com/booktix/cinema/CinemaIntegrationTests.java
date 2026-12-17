@@ -42,6 +42,7 @@ import javax.crypto.spec.SecretKeySpec;
 @Transactional
 class CinemaIntegrationTests {
     @Autowired CinemaService service;
+    @Autowired SeatHoldService holds;
     @Autowired JdbcTemplate db;
     @Autowired MockMvc mvc;
     @Autowired SessionService sessions;
@@ -342,4 +343,47 @@ class CinemaIntegrationTests {
                         Integer.class,
                         email));
     }
+    private long customer() {
+        String email = UUID.randomUUID() + "@booktix.test";
+        long id = db.queryForObject(
+            "INSERT INTO account(email,email_key,password_hash,role) VALUES (?,?,'!','CUSTOMER') RETURNING account_id",
+            Long.class,email,email);
+        db.update("INSERT INTO customer(account_id,full_name) VALUES (?,'Seat Test')",id);
+        return id;
+    }
+
+    @Test
+    void createsExclusiveCustomerHoldAndReleasesIt() {
+        long screening = schedule();
+        long customerId = customer();
+        var result = holds.create(customerId,screening,List.of(seat));
+        assertEquals(List.of("A1"),result.seats());
+        assertEquals(new BigDecimal("950.50"),result.total());
+        assertEquals("HELD",db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
+        assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,List.of(seat)));
+        holds.release(customerId,result.holdId());
+        assertEquals("AVAILABLE",db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
+    }
+
+    @Test
+    void holdLimitAndDuplicateSeatIdsAreRejected() {
+        long screening=schedule();
+        long customerId=customer();
+        assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,List.of(seat,seat)));
+        assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,java.util.Collections.nCopies(13,seat)));
+    }
+
+    @Test
+    void expiredHoldReturnsSeatToInventory() {
+        long screening=schedule();
+        long customerId=customer();
+        var result=holds.create(customerId,screening,List.of(seat));
+        db.update("UPDATE seat_hold SET expires_at=now()-interval '1 minute' WHERE hold_id=?",result.holdId());
+        var inventory=holds.seats(screening);
+        assertEquals("AVAILABLE",inventory.getFirst().get("state"));
+        assertEquals("EXPIRED",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,result.holdId()));
+    }
+
 }
