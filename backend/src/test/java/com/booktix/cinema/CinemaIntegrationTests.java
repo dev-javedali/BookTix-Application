@@ -681,4 +681,137 @@ class CinemaIntegrationTests {
             "UPDATE movie SET status='INACTIVE' WHERE movie_id=?", movie);
     }
 
+
+    @Autowired CheckoutService checkout;
+
+    private long checkoutShow() {
+        long showId = schedule();
+        service.propose(staff, branch, 4, new Cutoffs(60, 0));
+        service.decide(owner, branch, 5, 1, true);
+        return showId;
+    }
+
+    private CheckoutController.Attempt approve() {
+        return new CheckoutController.Attempt(branch, CheckoutController.Simulation.APPROVE);
+    }
+
+    @Test
+    void declinedAttemptPreservesDeadlineAndRetryConfirmsExactlyOnce() {
+        long showId = checkoutShow();
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat));
+        var decline = new CheckoutController.Attempt(branch, CheckoutController.Simulation.DECLINE);
+        var failed = checkout.pay(buyer, hold.holdId(), "first", decline);
+        assertNull(failed.bookingId());
+        assertEquals(failed, checkout.pay(buyer, hold.holdId(), "first", decline));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM booking WHERE hold_id=?", Integer.class, hold.holdId()));
+        assertEquals(hold.expiresAt().toInstant().toEpochMilli(), db.queryForObject(
+                "SELECT expires_at FROM seat_hold WHERE hold_id=?", OffsetDateTime.class, hold.holdId()).toInstant().toEpochMilli());
+        db.update("UPDATE screening SET price=100 WHERE screening_id=?", showId);
+        var paid = checkout.pay(buyer, hold.holdId(), "second", approve());
+        assertNotNull(paid.bookingId());
+        assertEquals(hold.total(), paid.total());
+        assertEquals(paid, checkout.pay(buyer, hold.holdId(), "second", approve()));
+        assertEquals("BOOKED", db.queryForObject(
+                "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?", String.class, showId, seat));
+        assertEquals(1, db.queryForObject("""
+                SELECT count(*) FROM booking b JOIN booking_seat s USING(booking_id)
+                JOIN payment p USING(booking_id) JOIN ledger_entry e USING(booking_id,operation_id)
+                WHERE b.booking_id=? AND b.cancellation_cutoff_minutes=60 AND p.amount=b.total
+                  AND e.amount=p.amount AND p.status='SUCCESS' AND s.price=b.total
+                """, Integer.class, paid.bookingId()));
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "third", approve()));
+    }
+
+    @Test
+    void checkoutRejectsWrongOwnerAndChangedPayload() {
+        long showId = checkoutShow();
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat));
+        var denied = assertThrows(ResponseStatusException.class,
+                () -> checkout.pay(customer(), hold.holdId(), "foreign", approve()));
+        assertEquals(404, denied.getStatusCode().value());
+        checkout.pay(buyer, hold.holdId(), "key", new CheckoutController.Attempt(branch, CheckoutController.Simulation.DECLINE));
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "key", approve()));
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "wrong",
+                new CheckoutController.Attempt(other, CheckoutController.Simulation.APPROVE)));
+    }
+
+    @Test
+    void expiredCheckoutCannotConvertInventory() {
+        long showId = checkoutShow();
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat));
+        db.update("UPDATE seat_hold SET created_at=now()-interval '9 minutes',expires_at=now() WHERE hold_id=?", hold.holdId());
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "late", approve()));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM booking WHERE hold_id=?", Integer.class, hold.holdId()));
+    }
+
+    @Test
+    void checkoutRequiresCsrfAndSupportsHttpReplay() throws Exception {
+        long showId = checkoutShow();
+        var buyer = customerPrincipal();
+        var hold = holds.create(buyer.accountId(), showId, List.of(seat));
+        String url = "/api/v1/holds/" + hold.holdId() + "/checkout";
+        var login = session(buyer);
+        mvc.perform(post(url).with(user(buyer)).session(login)).andExpect(status().isForbidden());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(url).with(user(buyer)).session(login).with(csrf())
+                    .header("Idempotency-Key", "repeat").contentType("application/json")
+                    .content(json.writeValueAsString(approve())))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.bookingId").isNumber())
+                    .andExpect(jsonPath("$.data.currency").value("PKR"));
+        }
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM booking WHERE hold_id=?", Integer.class, hold.holdId()));
+    }
+
+    @Test
+    void showStartOverridesAnUnexpiredHold() {
+        long showId = checkoutShow();
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat));
+        db.update("UPDATE screening SET starts_at=now() WHERE screening_id=?", showId);
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "started", approve()));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM booking WHERE hold_id=?", Integer.class, hold.holdId()));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousPaymentKeysCannotSellTheSameHoldTwice() throws Exception {
+        long showId = checkoutShow();
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat));
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> pay = () -> {
+                gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    return checkout.pay(buyer, hold.holdId(), UUID.randomUUID().toString(), approve()).bookingId() != null;
+                } catch (ResponseStatusException e) {
+                    assertEquals(409, e.getStatusCode().value());
+                    return false;
+                }
+            };
+            var first = pool.submit(pay);
+            var second = pool.submit(pay);
+            assertNotEquals(first.get(10, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1, db.queryForObject("""
+                SELECT count(*) FROM payment JOIN booking USING(booking_id) WHERE hold_id=?
+                """, Integer.class, hold.holdId()));
+    }
+
+    @Test
+    void missingPolicyAndChangedInventoryCannotCreateBookings() {
+        long showId = schedule();
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat));
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "no-policy", approve()));
+        service.propose(staff, branch, 4, new Cutoffs(60, 0));
+        service.decide(owner, branch, 5, 1, true);
+        db.update("UPDATE screening_seat SET state='BLOCKED' WHERE screening_id=?", showId);
+        assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "blocked", approve()));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM booking WHERE hold_id=?", Integer.class, hold.holdId()));
+    }
 }
