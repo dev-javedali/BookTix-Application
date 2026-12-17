@@ -36,7 +36,7 @@ public class SeatHoldService {
             JOIN cinema_branch branch ON branch.branch_id=room.branch_id
             JOIN city ON city.city_id=branch.city_id
             JOIN movie ON movie.movie_id=show.movie_id
-            WHERE inventory.screening_id=?
+            WHERE inventory.screening_id=? AND seat.status='ACTIVE'
               AND show.status IN ('SCHEDULED','ACTIVE') AND show.starts_at>now()
               AND room.status='ACTIVE' AND branch.status='ACTIVE' AND city.status='ACTIVE' AND movie.status='ACTIVE'
             ORDER BY seat.label
@@ -69,7 +69,9 @@ public class SeatHoldService {
         List<Object> args=new ArrayList<>();
         args.add(screeningId); args.add(show.screenId()); args.addAll(ids);
         List<Long> available=db.query(
-            "SELECT seat_id FROM screening_seat WHERE screening_id=? AND screen_id=? AND seat_id IN ("+marks+") AND state='AVAILABLE' ORDER BY seat_id FOR UPDATE",
+            "SELECT inventory.seat_id FROM screening_seat inventory JOIN seat ON seat.seat_id=inventory.seat_id AND seat.screen_id=inventory.screen_id "
+            +"WHERE inventory.screening_id=? AND inventory.screen_id=? AND seat.status='ACTIVE' AND inventory.seat_id IN ("+marks+") "
+            +"AND inventory.state='AVAILABLE' ORDER BY inventory.seat_id FOR UPDATE OF inventory",
             (rs,n)->rs.getLong(1),args.toArray());
         if (available.size()!=ids.size())
             throw new ResponseStatusException(CONFLICT,"One or more selected seats are no longer available.");
