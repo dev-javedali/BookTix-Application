@@ -12,6 +12,7 @@ It records branch purpose, commits, pull requests and integration status.
 | docs/architecture-decisions | Architecture documentation and policy decisions | 6178fa4 | #2 | c028870 | Merged |
 | feat/database-foundation | B06 - PostgreSQL Database Foundation | b722dbc | #3 | 4c88335 | Merged |
 | feat/M01-identity-and-access | M01 - Identity and Access | bc85538 | #4 | 4c7a014 | Merged |
+| feat/M02-movie-catalogue | M02 - Movie Catalogue Foundation | e938f4e | #5 | c40a61f | Merged |
 
 ## Completed Branch Records
 
@@ -61,6 +62,20 @@ It records branch purpose, commits, pull requests and integration status.
 - Verification: Four GitHub Actions checks passed: Backend Build and Tests and Frontend Build and Lint on both push and pull_request events.
 - Tests: 28 passed, 0 failures, 0 errors, 0 skipped.
 - Scope: Customer identity and sessions, administrator TOTP/recovery authentication, role and branch authorization, frontend account flows, and Flyway V2 session expiry metadata.
+
+### M02 - Movie Catalogue Foundation
+
+- Branch: feat/M02-movie-catalogue
+- Feature Commit: e938f4e (`e938f4e8ed2bb38f9217fa2a382a5c3ef7abec68`)
+- Pull Request: #5
+- Merge Commit: c40a61f (`c40a61f4d1b9ed0bbb7a02112e3f1c1ac9ab9a65`)
+- Target: main
+- Merged: 2026-12-17
+- Status: Successfully merged
+- Verification: Four GitHub Actions checks passed: Backend Build and Tests and Frontend Build and Lint on both push and pull_request events.
+- Tests: 37 passed, 0 failures, 0 errors.
+- Scope: Public movie catalogue, search, filters, sorting, movie details, Super Admin catalogue management, validated poster uploads, and Flyway V3.
+- Requirements: FR-02.02 and FR-02.03 implemented; cinema, screening, seat, review, moderation, and branch-scoped administration requirements deferred.
 
 ## Branch Management Policy
 
