@@ -13,7 +13,7 @@ It records branch purpose, commits, pull requests and integration status.
 | feat/database-foundation | B06 - PostgreSQL Database Foundation | b722dbc | #3 | 4c88335 | Merged |
 | feat/M01-identity-and-access | M01 - Identity and Access | bc85538 | #4 | 4c7a014 | Merged |
 | feat/M02-movie-catalogue | M02 - Movie Catalogue Foundation | e938f4e | #5 | c40a61f | Merged |
-| feat/M03-cinema-management | M03 - Cinema Management and Scheduling | dbdfed1 | #6 | c59f4f6 | Merged |
+| feat/M03-cinema-management | M03 - Cinema Management and Scheduling | dbdfed1 | #6 | c59f4f6 | Merged |\n| feature/seat-holds | M05 - 600-second atomic seat holds, replacement and show-start expiry | `ef7515a` | Not created — owner creates PR | — | In progress; CI pending |
 
 ## Completed Branch Records
 
@@ -125,3 +125,13 @@ It records branch purpose, commits, pull requests and integration status.
 5. Record every completed branch and its merge details here.
 6. Delete completed feature branches only after their history is recorded.
 7. Preserve commits and pull request records.
+
+
+### M05 — Seat Holds (in progress)
+
+- Branch: `feature/seat-holds`
+- Base: `main` at `3be08c52bb3ba5a8c83967a50e676a34df4c8045`
+- QA issue: [#9](https://github.com/dev-javedali/BookTix-Quality-Assurance/issues/9)
+- DEV issue: [#15](https://github.com/dev-javedali/BookTix-Application/issues/15)
+- Scope: FR-03.01–FR-03.03; 600-second deadline, atomic replacement, earlier show-start expiry, concurrency and customer UI countdown.
+- PR: not created; project owner creates PR after CI and review readiness.
