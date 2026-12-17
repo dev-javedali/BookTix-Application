@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiRequest } from './api'
+import type { AccountProfile } from './api'
 import './Cinema.css'
 
 const root = '/api/v1/admin/cinema'
@@ -47,41 +48,62 @@ type Details = {
   policies: { version: number; cancellation: number; transfer: number; decision: string }[]
 }
 
-function SeatPreview({ id }: { id: number }) {
-  const [seats, setSeats] = useState<{ label: string; seat_type: string; state: string }[]>()
-  const [message, setMessage] = useState('')
+function SeatPreview({ id, account }: { id: number; account: AccountProfile | null }) {
+  const [seats,setSeats]=useState<{seat_id:number;label:string;seat_type:string;state:string}[]>([])
+  const [selected,setSelected]=useState<number[]>([])
+  const [hold,setHold]=useState<{holdId:number;expiresAt:string;total:number;seats:string[]}>()
+  const [message,setMessage]=useState('')
+  const [busy,setBusy]=useState(false)
   async function load() {
     setMessage('Checking seats…')
-    try {
-      const result = await apiRequest<NonNullable<typeof seats>>('/api/v1/showtimes/' + id + '/seats')
-      setSeats(result)
-      setMessage(result.length ? '' : 'This show is no longer available.')
-    } catch (err) {
-      setSeats(undefined)
-      setMessage(errorText(err))
-    }
+    try { setSeats(await apiRequest<typeof seats>('/api/v1/showtimes/'+id+'/seats')); setSelected([]); setMessage('') }
+    catch(e) { setMessage(errorText(e)) }
   }
-  return (
-    <details
-      className="seat-preview"
-      onToggle={(event) => {
-        if (event.currentTarget.open) void load()
-      }}
-    >
-      <summary>View seat availability</summary>
-      <span role="status">{message}</span>
-      <div className="cin-seats">
-        {seats?.map((s) => (
-          <span key={s.label} data-state={s.state}>
-            {s.label} · {s.seat_type} · {s.state}
-          </span>
-        ))}
-      </div>
-    </details>
-  )
+  async function createHold() {
+    setBusy(true)
+    try {
+      const result=await apiRequest<{holdId:number;expiresAt:string;total:number;seats:string[]}>(
+        '/api/v1/showtimes/'+id+'/holds',{method:'POST',body:{seatIds:selected}})
+      setHold(result); setSelected([]); await load(); setMessage('Seats held temporarily. Continue to checkout before expiry.')
+    } catch(e) { setMessage(errorText(e)); await load() }
+    finally { setBusy(false) }
+  }
+  async function releaseHold() {
+    if(!hold) return
+    setBusy(true)
+    try { await apiRequest('/api/v1/holds/'+hold.holdId,{method:'DELETE'}); setHold(undefined); setMessage('Hold released.'); await load() }
+    catch(e) { setMessage(errorText(e)) }
+    finally { setBusy(false) }
+  }
+  return <details className="seat-preview" onToggle={e=>{if(e.currentTarget.open) void load()}}>
+    <summary>Select seats</summary>
+    {!account && <p>Sign in with a customer account to select seats.</p>}
+    {account?.role==='CUSTOMER' && <>
+      <p className="seat-legend">Green: available · Amber: held · Red: booked · Grey: blocked</p>
+      <div className="seat-screen">SCREEN</div>
+      <div className="cin-seats seat-picker">{seats.map(seat=>{
+        const chosen=selected.includes(seat.seat_id)
+        return <button type="button" key={seat.seat_id} data-state={chosen?'SELECTED':seat.state}
+          aria-pressed={chosen} disabled={busy||!!hold||(seat.state!=='AVAILABLE'&&!chosen)}
+          onClick={()=>setSelected(current=>chosen?current.filter(x=>x!==seat.seat_id):current.length<12?[...current,seat.seat_id]:current)}>
+          {seat.label}<small>{seat.seat_type}</small>
+        </button>
+      })}</div>
+      <p>{selected.length}/12 seats selected</p>
+      <button type="button" disabled={busy||!selected.length||!!hold} onClick={()=>void createHold()}>
+        {busy?'Please wait…':'Hold selected seats'}
+      </button>
+      {hold && <div className="hold-summary"><b>Hold #{hold.holdId}</b> · {hold.seats.join(', ')} · PKR {Number(hold.total).toFixed(2)}
+        <p>Expires: {new Date(hold.expiresAt).toLocaleString()}</p>
+        <button type="button" disabled={busy} onClick={()=>void releaseHold()}>Release hold</button>
+      </div>}
+    </>}
+    <span role="status">{message}</span>
+    <button type="button" disabled={busy} onClick={()=>void load()}>Refresh seats</button>
+  </details>
 }
 
-export function Showtimes() {
+export function Showtimes({ account }: { account: AccountProfile | null }) {
   const [date, setDate] = useState(() => pkTime(new Date()).slice(0, 10))
   const [city, setCity] = useState('')
   const [branch, setBranch] = useState('')
@@ -201,7 +223,7 @@ export function Showtimes() {
                         PKR {s.price.toFixed(2)}
                         <p>{s.available ? s.available + ' available' : 'No seats available'}</p>
                       </div>
-                      <SeatPreview id={s.screening_id} />
+                      <SeatPreview id={s.screening_id} account={account} />
                     </article>
                   )))}
       </div>
