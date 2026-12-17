@@ -54,6 +54,21 @@ function SeatPreview({ id, account }: { id: number; account: AccountProfile | nu
   const [hold,setHold]=useState<{holdId:number;expiresAt:string;total:number;seats:string[]}>()
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
+
+  useEffect(() => {
+    if (!hold) return
+    const remaining = Date.parse(hold.expiresAt) - Date.now()
+    const timer = window.setTimeout(() => {
+      setHold(undefined)
+      setSelected([])
+      setMessage('Your seat hold expired. Refresh the seats and select again.')
+      apiRequest<typeof seats>('/api/v1/showtimes/' + id + '/seats')
+        .then(setSeats)
+        .catch((error) => setMessage(errorText(error)))
+    }, Math.max(0, remaining) + 250)
+    return () => window.clearTimeout(timer)
+  }, [hold, id])
+
   async function load() {
     setMessage('Checking seats…')
     try { setSeats(await apiRequest<typeof seats>('/api/v1/showtimes/'+id+'/seats')); setSelected([]); setMessage('') }
