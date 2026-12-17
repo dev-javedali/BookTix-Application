@@ -7,10 +7,11 @@ It records branch purpose, commits, pull requests and integration status.
 
 | Branch | Purpose | Key Commit | Pull Request | Merge Commit | Status |
 |---|---|---|---|---|---|
-| main | Permanent stable project branch | - | - | 4c88335 | Active |
+| main | Permanent stable project branch | - | - | 4c7a014 | Active |
 | chore/project-setup | B05 - Project Setup and CI | 7720282 | #1 | 5ef1950 | Merged |
 | docs/architecture-decisions | Architecture documentation and policy decisions | 6178fa4 | #2 | c028870 | Merged |
 | feat/database-foundation | B06 - PostgreSQL Database Foundation | b722dbc | #3 | 4c88335 | Merged |
+| feat/M01-identity-and-access | M01 - Identity and Access | bc85538 | #4 | 4c7a014 | Merged |
 
 ## Completed Branch Records
 
@@ -47,6 +48,19 @@ It records branch purpose, commits, pull requests and integration status.
 - Database: PostgreSQL 17 with Flyway V1 migration.
 - Tests: 17 passed, 0 failures, 0 errors, 0 skipped.
 - Documentation: Database Schema v1.0 and ERD v1.0.
+
+### M01 - Identity and Access
+
+- Branch: feat/M01-identity-and-access
+- Feature Commit: bc85538 (`bc85538a120e5f6c77a587051956fd5eed127ef3`)
+- Pull Request: #4
+- Merge Commit: 4c7a014 (`4c7a0141acf40e0b5ef2202e33c0b8d1023ba5cb`)
+- Target: main
+- Merged: 2026-12-18
+- Status: Successfully merged
+- Verification: Four GitHub Actions checks passed: Backend Build and Tests and Frontend Build and Lint on both push and pull_request events.
+- Tests: 28 passed, 0 failures, 0 errors, 0 skipped.
+- Scope: Customer identity and sessions, administrator TOTP/recovery authentication, role and branch authorization, frontend account flows, and Flyway V2 session expiry metadata.
 
 ## Branch Management Policy
 
