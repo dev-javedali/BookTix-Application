@@ -382,9 +382,9 @@ class CinemaIntegrationTests {
     void inactiveSeatIsNotListedOrHeld() {
         long screening=schedule();
         long customerId=customer();
-        db.update("UPDATE seat SET status='INACTIVE' WHERE seat_id=?",seat);
+        service.availability(staff,branch,4,seat,true);
 
-        assertTrue(holds.seats(screening).isEmpty());
+        assertEquals("BLOCKED",holds.seats(screening).getFirst().get("state"));
         assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,List.of(seat)));
         assertEquals(0,db.queryForObject(
             "SELECT count(*) FROM seat_hold WHERE screening_id=?",Integer.class,screening));
@@ -841,8 +841,8 @@ class CinemaIntegrationTests {
         var original=holds.create(customerId,screening,List.of(seat));
         db.update("UPDATE seat_hold SET created_at=now()-interval '601 seconds', expires_at=now()-interval '1 second' WHERE hold_id=?",original.holdId());
 
-        assertThrows(ResponseStatusException.class,
-            ()->holds.replace(customerId,original.holdId(),List.of(secondSeat)));
+        var expired=holds.replace(customerId,original.holdId(),List.of(secondSeat));
+        assertTrue(expired.expired());
 
         assertEquals("EXPIRED",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,original.holdId()));
         assertEquals("RELEASED",db.queryForObject("SELECT status FROM hold_line WHERE hold_id=?",String.class,original.holdId()));
