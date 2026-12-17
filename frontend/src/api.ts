@@ -36,6 +36,18 @@ export interface BranchInfo {
   status: string
 }
 
+export interface Movie {
+  movieId: number
+  title: string
+  description: string
+  durationMin: number
+  language: string | null
+  genre: string | null
+  trailerUrl: string | null
+  status: 'ACTIVE' | 'INACTIVE'
+  posterAvailable: boolean
+}
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -52,11 +64,15 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const method = options.method ?? 'GET'
   const headers = new Headers()
-  let body: string | undefined
+  let body: BodyInit | undefined
 
   if (options.body !== undefined) {
-    headers.set('Content-Type', 'application/json')
-    body = JSON.stringify(options.body)
+    if (options.body instanceof FormData) {
+      body = options.body
+    } else {
+      headers.set('Content-Type', 'application/json')
+      body = JSON.stringify(options.body)
+    }
   }
 
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
