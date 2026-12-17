@@ -49,10 +49,32 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
+      - name: Create isolated test database
+        run: |
+          set -euo pipefail
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          psql --no-password --host localhost --port 5432 \
+            --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+            --set ON_ERROR_STOP=1 \
+            --command "CREATE DATABASE booktix_b06_test;"
+          actual_database="$(psql --no-password --host localhost --port 5432 \
+            --username "$POSTGRES_USER" --dbname booktix_b06_test \
+            --no-align --tuples-only --quiet \
+            --command 'SELECT current_database();')"
+          if [[ "$actual_database" != "booktix_b06_test" ]]; then
+            echo "::error::Expected booktix_b06_test, got '$actual_database'."
+            exit 1
+          fi
+          echo "Verified connection to $actual_database."
+        env:
+          POSTGRES_DB: booktix_db
+          POSTGRES_USER: booktix_app
+          POSTGRES_PASSWORD: ci_test_password
+
       - name: Run backend tests
         run: bash ./mvnw -B clean verify
         env:
-          POSTGRES_DB: booktix_db
+          POSTGRES_DB: booktix_b06_test
           POSTGRES_USER: booktix_app
           POSTGRES_PASSWORD: ci_test_password
 
