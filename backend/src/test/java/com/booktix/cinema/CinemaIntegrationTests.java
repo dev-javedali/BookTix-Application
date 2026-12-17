@@ -463,6 +463,33 @@ class CinemaIntegrationTests {
     }
 
     @Test
+    void holdExpiryHonors599600And601SecondBoundaries() {
+        long screening=schedule();
+        long customerId=customer();
+        var beforeDeadline=holds.create(customerId,screening,List.of(seat));
+        db.update("UPDATE seat_hold SET created_at=now()-interval '599 seconds',expires_at=now()+interval '1 second' WHERE hold_id=?",
+            beforeDeadline.holdId());
+        holds.seats(screening);
+        assertEquals("ACTIVE",db.queryForObject(
+            "SELECT status FROM seat_hold WHERE hold_id=?",String.class,beforeDeadline.holdId()));
+
+        db.update("UPDATE seat_hold SET created_at=now()-interval '600 seconds',expires_at=now() WHERE hold_id=?",
+            beforeDeadline.holdId());
+        holds.seats(screening);
+        assertEquals("EXPIRED",db.queryForObject(
+            "SELECT status FROM seat_hold WHERE hold_id=?",String.class,beforeDeadline.holdId()));
+        assertEquals("AVAILABLE",db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
+
+        var afterDeadline=holds.create(customerId,screening,List.of(seat));
+        db.update("UPDATE seat_hold SET created_at=now()-interval '601 seconds',expires_at=now()-interval '1 second' WHERE hold_id=?",
+            afterDeadline.holdId());
+        holds.seats(screening);
+        assertEquals("EXPIRED",db.queryForObject(
+            "SELECT status FROM seat_hold WHERE hold_id=?",String.class,afterDeadline.holdId()));
+    }
+
+    @Test
     void holdExpiresAtEarlierOfTenMinutesOrShowStart() {
         long screening=schedule();
         db.update("UPDATE screening SET starts_at=now()+interval '5 minutes' WHERE screening_id=?",screening);
