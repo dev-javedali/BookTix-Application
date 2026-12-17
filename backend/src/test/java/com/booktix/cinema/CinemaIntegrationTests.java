@@ -632,4 +632,30 @@ class CinemaIntegrationTests {
             String.class, screening, seat));
     }
 
+    @Test
+    void holdCreationRejectsScreeningWhenCinemaBranchIsInactive() throws Exception {
+        long screening = schedule();
+        db.update("UPDATE cinema_branch SET status='INACTIVE' WHERE branch_id=?", branch);
+        AccountPrincipal buyer = customerPrincipal();
+
+        mvc.perform(get("/api/v1/showtimes/" + screening + "/seats"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(0));
+
+        mvc.perform(post("/api/v1/showtimes/" + screening + "/holds")
+                .with(user(buyer)).session(session(buyer)).with(csrf())
+                .contentType("application/json")
+                .content(json.writeValueAsString(
+                    new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isNotFound());
+
+        assertEquals(0, db.queryForObject(
+            "SELECT count(*) FROM seat_hold WHERE screening_id=?", Integer.class, screening));
+        assertEquals(0, db.queryForObject(
+            "SELECT count(*) FROM hold_line WHERE screening_id=?", Integer.class, screening));
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+    }
+
 }
