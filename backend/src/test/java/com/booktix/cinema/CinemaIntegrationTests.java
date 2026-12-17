@@ -344,13 +344,17 @@ class CinemaIntegrationTests {
                         Integer.class,
                         email));
     }
-    private long customer() {
+    private AccountPrincipal customerPrincipal() {
         String email = UUID.randomUUID() + "@booktix.test";
         long id = db.queryForObject(
             "INSERT INTO account(email,email_key,password_hash,role) VALUES (?,?,'!','CUSTOMER') RETURNING account_id",
             Long.class,email,email);
         db.update("INSERT INTO customer(account_id,full_name) VALUES (?,'Seat Test')",id);
-        return id;
+        return new AccountPrincipal(id,email,"!","CUSTOMER");
+    }
+
+    private long customer() {
+        return customerPrincipal().accountId();
     }
 
     @Test
@@ -406,6 +410,87 @@ class CinemaIntegrationTests {
         assertEquals("AVAILABLE", db.queryForObject(
             "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
             String.class, screening, seat));
+    }
+
+    @Test
+    void customerCanCreateAndReleaseHoldThroughHttpWithSessionAndCsrf() throws Exception {
+        long screening = schedule();
+        AccountPrincipal buyer = customerPrincipal();
+
+        String response = mvc.perform(
+                post("/api/v1/showtimes/" + screening + "/holds")
+                    .with(user(buyer)).session(session(buyer)).with(csrf())
+                    .contentType("application/json")
+                    .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.holdId").isNumber())
+            .andReturn().getResponse().getContentAsString();
+
+        long holdId = json.readTree(response).get("data").get("holdId").asLong();
+        assertEquals("HELD", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+
+        mvc.perform(delete("/api/v1/holds/" + holdId)
+                .with(user(buyer)).session(session(buyer)).with(csrf()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true));
+
+        assertEquals("RELEASED", db.queryForObject(
+            "SELECT status FROM seat_hold WHERE hold_id=?", String.class, holdId));
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+    }
+
+    @Test
+    void holdEndpointsRejectAnonymousAndNonCustomerRoles() throws Exception {
+        long screening = schedule();
+        String path = "/api/v1/showtimes/" + screening + "/holds";
+
+        mvc.perform(post(path).with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isUnauthorized());
+
+        mvc.perform(post(path).with(user(staff)).session(session(staff)).with(csrf())
+                .contentType("application/json")
+                .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isForbidden());
+
+        assertEquals("AVAILABLE", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+    }
+
+    @Test
+    void customerCannotReleaseAnotherCustomersHoldThroughHttp() throws Exception {
+        long screening = schedule();
+        AccountPrincipal ownerCustomer = customerPrincipal();
+        AccountPrincipal otherCustomer = customerPrincipal();
+
+        String response = mvc.perform(
+                post("/api/v1/showtimes/" + screening + "/holds")
+                    .with(user(ownerCustomer)).session(session(ownerCustomer)).with(csrf())
+                    .contentType("application/json")
+                    .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        long holdId = json.readTree(response).get("data").get("holdId").asLong();
+
+        mvc.perform(delete("/api/v1/holds/" + holdId)
+                .with(user(otherCustomer)).session(session(otherCustomer)).with(csrf()))
+            .andExpect(status().isNotFound());
+
+        assertEquals("ACTIVE", db.queryForObject(
+            "SELECT status FROM seat_hold WHERE hold_id=?", String.class, holdId));
+        assertEquals("HELD", db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+            String.class, screening, seat));
+
+        mvc.perform(delete("/api/v1/holds/" + holdId)
+                .with(user(ownerCustomer)).session(session(ownerCustomer)).with(csrf()))
+            .andExpect(status().isOk());
     }
 
 }
