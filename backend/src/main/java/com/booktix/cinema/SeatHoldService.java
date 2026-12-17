@@ -36,7 +36,7 @@ public class SeatHoldService {
             JOIN cinema_branch branch ON branch.branch_id=room.branch_id
             JOIN city ON city.city_id=branch.city_id
             JOIN movie ON movie.movie_id=show.movie_id
-            WHERE inventory.screening_id=? AND seat.status='ACTIVE'
+            WHERE inventory.screening_id=?
               AND show.status IN ('SCHEDULED','ACTIVE') AND show.starts_at>now()
               AND room.status='ACTIVE' AND branch.status='ACTIVE' AND city.status='ACTIVE' AND movie.status='ACTIVE'
             ORDER BY seat.label
