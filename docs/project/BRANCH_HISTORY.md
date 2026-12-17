@@ -97,7 +97,7 @@ It records branch purpose, commits, pull requests and integration status.
 - Branch: feat/M04-seat-selection-and-holds
 - Base: M03 merge commit c59f4f6
 - Scope: customer seat selection, eight-minute holds, owner-only release, expiry cleanup, migration indexes and integration tests.
-- Status: implementation committed; automated verification pending.
+- Status: implementation pushed; backend and frontend CI passed on commit 9fc2273; PR #7 opened for review.
 - Details: [M04 implementation](M04_SEAT_SELECTION_AND_HOLDS_IMPLEMENTATION.md)
 
 ## Branch Management Policy
