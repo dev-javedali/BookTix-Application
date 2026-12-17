@@ -501,6 +501,36 @@ class CinemaIntegrationTests {
     }
 
     @Test
+    void customerCanReplaceOwnHoldThroughHttpWithoutResettingExpiry() throws Exception {
+        long screening=schedule();
+        long secondSeat=addSeatToScreening(screening,"A2");
+        AccountPrincipal buyer=customerPrincipal();
+        var buyerSession=session(buyer);
+        String created=mvc.perform(post("/api/v1/showtimes/"+screening+"/holds")
+                .with(user(buyer)).session(buyerSession).with(csrf())
+                .contentType("application/json")
+                .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        long holdId=json.readTree(created).get("data").get("holdId").asLong();
+        String originalExpiry=json.readTree(created).get("data").get("expiresAt").asText();
+
+        mvc.perform(put("/api/v1/holds/"+holdId)
+                .with(user(buyer)).session(buyerSession).with(csrf())
+                .contentType("application/json")
+                .content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(secondSeat)))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.holdId").value(holdId))
+            .andExpect(jsonPath("$.data.expiresAt").value(originalExpiry))
+            .andExpect(jsonPath("$.data.seats[0]").value("A2"));
+
+        assertEquals("AVAILABLE",db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
+        assertEquals("HELD",db.queryForObject(
+            "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,secondSeat));
+    }
+
+    @Test
     void customerCanCreateAndReleaseHoldThroughHttpWithSessionAndCsrf() throws Exception {
         long screening = schedule();
         AccountPrincipal buyer = customerPrincipal();
