@@ -136,3 +136,13 @@
 .seat-screen{margin:18px auto;max-width:340px;padding:9px;text-align:center;letter-spacing:.2em;border-radius:0 0 50% 50%;background:#e8ece9;color:#46554c}
 .seat-legend{font-size:.8rem;color:#59665f}
 .hold-summary{margin:12px 0;padding:12px;border:1px solid #d6c5a0;border-radius:10px}
+
+.seat-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));align-items:stretch}
+.seat-picker button{display:grid;gap:3px;background:#dff3e6;color:#125535;border:1px solid #b6d9c1}
+.seat-picker button[data-state='SELECTED']{background:#28463e;color:white}
+.seat-picker button[data-state='HELD']{background:#fff1c6;color:#755310}
+.seat-picker button[data-state='BOOKED']{background:#ffe1d9;color:#8e3523}
+.seat-picker button[data-state='BLOCKED']{background:#ece9e6;color:#514d4a}
+.seat-picker small{font-size:.65rem}
+.seat-screen{margin:18px auto;max-width:340px;padding:9px;text-align:center;letter-spacing:.2em;border-radius:0 0 50% 50%;background:#e8ece9;color:#46554c}
+.hold-summary{margin:12px 0;padding:12px;border:1px solid #d6c5a0;border-radius:10px}
