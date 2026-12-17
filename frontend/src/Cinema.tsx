@@ -49,47 +49,80 @@ type Details = {
 }
 
 function SeatPreview({ id, account }: { id: number; account: AccountProfile | null }) {
-  const [seats,setSeats]=useState<{seat_id:number;label:string;seat_type:string;state:string}[]>([])
+  type Seat = { seat_id:number; label:string; seat_type:string; state:string }
+  type Hold = { holdId:number; expiresAt:string; total:number; seats:string[]; seatIds:number[] }
+  const [seats,setSeats]=useState<Seat[]>([])
   const [selected,setSelected]=useState<number[]>([])
-  const [hold,setHold]=useState<{holdId:number;expiresAt:string;total:number;seats:string[]}>()
+  const [hold,setHold]=useState<Hold>()
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
+  const [remaining,setRemaining]=useState(0)
 
   useEffect(() => {
     if (!hold) return
-    const remaining = Date.parse(hold.expiresAt) - Date.now()
-    const timer = window.setTimeout(() => {
+    const update=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(hold.expiresAt)-Date.now())/1000)))
+    update()
+    const interval=window.setInterval(update,1000)
+    return ()=>window.clearInterval(interval)
+  },[hold])
+
+  useEffect(() => {
+    if (!hold) return
+    const remainingMs=Date.parse(hold.expiresAt)-Date.now()
+    const timer=window.setTimeout(()=>{
       setHold(undefined)
       setSelected([])
       setMessage('Your seat hold expired. Refresh the seats and select again.')
-      apiRequest<typeof seats>('/api/v1/showtimes/' + id + '/seats')
-        .then(setSeats)
-        .catch((error) => setMessage(errorText(error)))
-    }, Math.max(0, remaining) + 250)
-    return () => window.clearTimeout(timer)
-  }, [hold, id])
+      apiRequest<Seat[]>('/api/v1/showtimes/'+id+'/seats').then(setSeats).catch(e=>setMessage(errorText(e)))
+    },Math.max(0,remainingMs)+250)
+    return ()=>window.clearTimeout(timer)
+  },[hold,id])
 
   async function load() {
     setMessage('Checking seats…')
-    try { setSeats(await apiRequest<typeof seats>('/api/v1/showtimes/'+id+'/seats')); setSelected([]); setMessage('') }
-    catch(e) { setMessage(errorText(e)) }
+    try {
+      setSeats(await apiRequest<Seat[]>('/api/v1/showtimes/'+id+'/seats'))
+      if(!hold) setSelected([])
+      setMessage('')
+    } catch(e) { setMessage(errorText(e)) }
   }
   async function createHold() {
     setBusy(true)
     try {
-      const result=await apiRequest<{holdId:number;expiresAt:string;total:number;seats:string[]}>(
-        '/api/v1/showtimes/'+id+'/holds',{method:'POST',body:{seatIds:selected}})
-      setHold(result); setSelected([]); await load(); setMessage('Seats held temporarily. Continue to checkout before expiry.')
+      const result=await apiRequest<Hold>('/api/v1/showtimes/'+id+'/holds',{method:'POST',body:{seatIds:selected}})
+      setHold(result)
+      setSelected(result.seatIds)
+      setSeats(await apiRequest<Seat[]>('/api/v1/showtimes/'+id+'/seats'))
+      setMessage('Seats held for up to 10 minutes. Continue before the server deadline.')
+    } catch(e) { setMessage(errorText(e)); await load() }
+    finally { setBusy(false) }
+  }
+  async function replaceHold() {
+    if(!hold) return
+    setBusy(true)
+    try {
+      const result=await apiRequest<Hold>('/api/v1/holds/'+hold.holdId,{method:'PUT',body:{seatIds:selected}})
+      setHold(result)
+      setSelected(result.seatIds)
+      setSeats(await apiRequest<Seat[]>('/api/v1/showtimes/'+id+'/seats'))
+      setMessage('Seat selection updated. Your original expiry deadline has not changed.')
     } catch(e) { setMessage(errorText(e)); await load() }
     finally { setBusy(false) }
   }
   async function releaseHold() {
     if(!hold) return
     setBusy(true)
-    try { await apiRequest('/api/v1/holds/'+hold.holdId,{method:'DELETE'}); setHold(undefined); setMessage('Hold released.'); await load() }
-    catch(e) { setMessage(errorText(e)) }
+    try {
+      await apiRequest('/api/v1/holds/'+hold.holdId,{method:'DELETE'})
+      setHold(undefined)
+      setSelected([])
+      setMessage('Hold released.')
+      setSeats(await apiRequest<Seat[]>('/api/v1/showtimes/'+id+'/seats'))
+    } catch(e) { setMessage(errorText(e)) }
     finally { setBusy(false) }
   }
+  const minutes=Math.floor(remaining/60)
+  const seconds=String(remaining%60).padStart(2,'0')
   return <details className="seat-preview" onToggle={e=>{if(e.currentTarget.open) void load()}}>
     <summary>Select seats</summary>
     {!account && <p>Sign in with a customer account to select seats.</p>}
@@ -98,18 +131,19 @@ function SeatPreview({ id, account }: { id: number; account: AccountProfile | nu
       <div className="seat-screen">SCREEN</div>
       <div className="cin-seats seat-picker">{seats.map(seat=>{
         const chosen=selected.includes(seat.seat_id)
+        const ownHeld=!!hold?.seatIds.includes(seat.seat_id)
         return <button type="button" key={seat.seat_id} data-state={chosen?'SELECTED':seat.state}
-          aria-pressed={chosen} disabled={busy||!!hold||(seat.state!=='AVAILABLE'&&!chosen)}
+          aria-pressed={chosen} disabled={busy||(seat.state!=='AVAILABLE'&&!chosen&&!ownHeld)}
           onClick={()=>setSelected(current=>chosen?current.filter(x=>x!==seat.seat_id):current.length<12?[...current,seat.seat_id]:current)}>
           {seat.label}<small>{seat.seat_type}</small>
         </button>
       })}</div>
       <p>{selected.length}/12 seats selected</p>
-      <button type="button" disabled={busy||!selected.length||!!hold} onClick={()=>void createHold()}>
-        {busy?'Please wait…':'Hold selected seats'}
+      <button type="button" disabled={busy||!selected.length} onClick={()=>void (hold?replaceHold():createHold())}>
+        {busy?'Please wait…':hold?'Update held seats':'Hold selected seats'}
       </button>
       {hold && <div className="hold-summary"><b>Hold #{hold.holdId}</b> · {hold.seats.join(', ')} · PKR {Number(hold.total).toFixed(2)}
-        <p>Expires: {new Date(hold.expiresAt).toLocaleString()}</p>
+        <p>Time remaining: {minutes}:{seconds} · Expires: {new Date(hold.expiresAt).toLocaleString()}</p>
         <button type="button" disabled={busy} onClick={()=>void releaseHold()}>Release hold</button>
       </div>}
     </>}
