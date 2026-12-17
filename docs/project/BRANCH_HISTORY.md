@@ -7,12 +7,13 @@ It records branch purpose, commits, pull requests and integration status.
 
 | Branch | Purpose | Key Commit | Pull Request | Merge Commit | Status |
 |---|---|---|---|---|---|
-| main | Permanent stable project branch | - | - | 4c7a014 | Active |
+| main | Permanent stable project branch | - | - | c59f4f6 | Active |
 | chore/project-setup | B05 - Project Setup and CI | 7720282 | #1 | 5ef1950 | Merged |
 | docs/architecture-decisions | Architecture documentation and policy decisions | 6178fa4 | #2 | c028870 | Merged |
 | feat/database-foundation | B06 - PostgreSQL Database Foundation | b722dbc | #3 | 4c88335 | Merged |
 | feat/M01-identity-and-access | M01 - Identity and Access | bc85538 | #4 | 4c7a014 | Merged |
 | feat/M02-movie-catalogue | M02 - Movie Catalogue Foundation | e938f4e | #5 | c40a61f | Merged |
+| feat/M03-cinema-management | M03 - Cinema Management and Scheduling | dbdfed1 | #6 | c59f4f6 | Merged |
 
 ## Completed Branch Records
 
@@ -76,6 +77,20 @@ It records branch purpose, commits, pull requests and integration status.
 - Tests: 37 passed, 0 failures, 0 errors.
 - Scope: Public movie catalogue, search, filters, sorting, movie details, Super Admin catalogue management, validated poster uploads, and Flyway V3.
 - Requirements: FR-02.02 and FR-02.03 implemented; cinema, screening, seat, review, moderation, and branch-scoped administration requirements deferred.
+
+### M03 - Cinema Management and Scheduling
+
+- Branch: feat/M03-cinema-management
+- Feature commit: dbdfed169e89e8ba5862932376c57fc738a688ae
+- Pull request: [#6](https://github.com/dev-javedali/BookTix-Application/pull/6)
+- Merge commit: c59f4f681a787c52899a8b3a548cc911867ffad9
+- Target: main
+- Merged: 2026-12-18 01:59 PKT
+- Status: Successfully merged
+- Verification: All four backend and frontend checks passed on push and pull request.
+- Local tests: 51 passed, 0 failures, 0 errors, 0 skipped.
+- Scope: Cinema branches, staff invitations and assignments, screens, seats, scheduling, pricing, public showtimes, policy review and Flyway V4.
+- Details: [M03 implementation](M03_CINEMA_MANAGEMENT_IMPLEMENTATION.md)
 
 ## Branch Management Policy
 
