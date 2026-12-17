@@ -1,0 +1,345 @@
+package com.booktix.cinema;
+
+import static com.booktix.cinema.CinemaController.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.booktix.identity.SessionService;
+import com.booktix.security.AccountPrincipal;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Locale;
+import java.util.UUID;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class CinemaIntegrationTests {
+    @Autowired CinemaService service;
+    @Autowired JdbcTemplate db;
+    @Autowired MockMvc mvc;
+    @Autowired SessionService sessions;
+    @Autowired ObjectMapper json;
+
+    private AccountPrincipal owner, staff;
+    private long city, branch, other, screen, seat, movie;
+    private final OffsetDateTime start = OffsetDateTime.now().plusDays(2).withSecond(0).withNano(0);
+    private final String base = "/api/v1/admin/cinema";
+
+    private AccountPrincipal admin(String role) {
+        String email = UUID.randomUUID() + "@booktix.test";
+        long id =
+                db.queryForObject(
+                        """
+                        INSERT INTO account(email,email_key,password_hash,role) VALUES (?,?,'!',?) RETURNING account_id
+                        """,
+                        Long.class,
+                        email,
+                        email,
+                        role);
+        db.update("INSERT INTO admin(account_id,admin_type) VALUES (?,?)", id, role);
+        return new AccountPrincipal(id, email, "!", role);
+    }
+
+    private MockHttpSession session(AccountPrincipal principal) {
+        var session = new MockHttpSession();
+        sessions.create(principal.accountId(), new MockHttpServletRequest(), session);
+        return session;
+    }
+
+    @BeforeEach
+    void setup() {
+        owner = admin("SUPER_ADMIN");
+        staff = admin("BRANCH_ADMIN");
+        city = service.city(owner, new City("City " + UUID.randomUUID()));
+        branch = service.create(owner, new Branch(city, "West", "Street 1", true));
+        other = service.create(owner, new Branch(city, "East", "Street 2", true));
+        service.staff(owner, branch, 0, staff.accountId(), true);
+        screen = service.screen(staff, branch, 1, null, new Screen("Hall A"));
+        seat = service.seat(staff, branch, 2, screen, new Seat("A1", "STANDARD"));
+        movie =
+                db.queryForObject(
+                        "INSERT INTO movie(title,duration_min) VALUES (?,90) RETURNING movie_id",
+                        Long.class,
+                        "Film " + UUID.randomUUID());
+    }
+
+    private Show show(int offset) {
+        return new Show(movie, start.plusMinutes(offset), new BigDecimal("950.50"));
+    }
+
+    private long schedule() {
+        return service.show(staff, branch, 3, screen, null, show(0));
+    }
+
+    @Test
+    void usesDurationAllowsAdjacentShowsAndBuildsPerShowInventory() {
+        long first = schedule();
+        service.show(staff, branch, 4, screen, null, show(90));
+        assertEquals(
+                2,
+                db.queryForObject(
+                        "SELECT count(*) FROM screening_seat WHERE seat_id=?",
+                        Integer.class,
+                        seat));
+        assertTrue(
+                db.queryForObject(
+                        "SELECT ends_at-starts_at=interval '90 minutes' FROM screening WHERE"
+                            + " screening_id=?",
+                        Boolean.class,
+                        first));
+        service.show(staff, branch, 5, screen, first, show(200));
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT count(*) FROM screening_seat WHERE screening_id=?",
+                        Integer.class,
+                        first));
+    }
+
+    @Test
+    void overlapRejectedByPostgres() {
+        schedule();
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> service.show(staff, branch, 4, screen, null, show(89)));
+    }
+
+    @Test
+    void rejectsStaleRevision() {
+        var ex =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.seat(staff, branch, 2, screen, new Seat("B1", "STD")));
+        assertEquals(409, ex.getStatusCode().value());
+    }
+
+    @Test
+    void heldSeatCannotBeBlocked() {
+        long id = schedule();
+        db.update("UPDATE screening_seat SET state='HELD' WHERE screening_id=?", id);
+        assertThrows(
+                ResponseStatusException.class,
+                () -> service.availability(staff, branch, 4, seat, true));
+    }
+
+    @Test
+    void bookedShowCannotMove() {
+        long id = schedule();
+        db.update("UPDATE screening_seat SET state='BOOKED' WHERE screening_id=?", id);
+        assertThrows(
+                ResponseStatusException.class,
+                () -> service.show(staff, branch, 4, screen, id, show(60)));
+    }
+
+    @Test
+    void policyReviewIsPairedVersionedAndAudited() {
+        service.propose(staff, branch, 3, new Cutoffs(60, 0));
+        service.decide(owner, branch, 4, 1, true);
+        service.propose(staff, branch, 5, new Cutoffs(90, 30));
+        service.decide(owner, branch, 6, 2, false);
+        assertEquals(
+                2,
+                db.queryForObject(
+                        """
+                        SELECT count(*) FROM policy WHERE branch_id=? AND decision='APPROVED'
+                          AND effective_at IS NOT NULL AND version=1 AND approved_by=?
+                        """,
+                        Integer.class,
+                        branch,
+                        owner.accountId()));
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT count(*) FROM audit_event WHERE actor_id=? AND action='REJECT_V2'",
+                        Integer.class,
+                        owner.accountId()));
+    }
+
+    @Test
+    void cutoffsCannotCoincide() {
+        assertThrows(
+                ResponseStatusException.class,
+                () -> service.propose(staff, branch, 3, new Cutoffs(15, 15)));
+    }
+
+    @Test
+    void reassignChecksCurrentMembershipEvenForExistingSession() throws Exception {
+        var session = session(staff);
+        mvc.perform(get(base).with(user(staff)).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.branches.length()").value(1));
+        mvc.perform(get(base + "/" + branch).with(user(staff)).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.seats[0].label").value("A1"));
+        service.move(owner, branch, 3, staff.accountId(), other, 0);
+        mvc.perform(get(base + "/" + other).with(user(staff)).session(session))
+                .andExpect(status().isOk());
+        mvc.perform(get(base + "/" + branch).with(user(staff)).session(session))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void foreignScreenIsNotAccessibleByGuessingId() {
+        long id =
+                db.queryForObject(
+                        "INSERT INTO screen(branch_id,name) VALUES (?,'Other') RETURNING screen_id",
+                        Long.class,
+                        other);
+        var ex =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.seat(staff, branch, 3, id, new Seat("A2", "STD")));
+        assertEquals(403, ex.getStatusCode().value());
+    }
+
+    @Test
+    void requiresRoleAndCsrfAndRejectsNegativePrices() throws Exception {
+        mvc.perform(get(base)).andExpect(status().isUnauthorized());
+        mvc.perform(get(base).with(user("guest").roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        var path = base + "/" + branch + "/screens/" + screen + "/shows?revision=3";
+        mvc.perform(post(path).with(user(staff)).session(session(staff)))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        post(path)
+                                .with(user(staff))
+                                .session(session(staff))
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(
+                                        json.writeValueAsString(
+                                                new Show(movie, start, new BigDecimal("-1")))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void publicScheduleShowsBranchCopyAndOmitsUnavailableBranches() throws Exception {
+        long id = schedule();
+        service.film(staff, branch, 4, movie, new Film("Local description"));
+        var day = start.atZoneSameInstant(java.time.ZoneId.of("Asia/Karachi")).toLocalDate();
+        String path = "/api/v1/showtimes?date=" + day + "&movie=" + movie + "&branch=" + branch;
+        mvc.perform(get(path))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.shows[0].available").value(1))
+                .andExpect(jsonPath("$.data.shows[0].description").value("Local description"));
+        service.availability(staff, branch, 5, seat, true);
+        mvc.perform(get(path)).andExpect(jsonPath("$.data.shows[0].available").value(0));
+        mvc.perform(get("/api/v1/showtimes/" + id + "/seats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].state").value("BLOCKED"));
+        service.edit(owner, branch, 6, new Branch(city, "West", "Street 1", false));
+        mvc.perform(get(path)).andExpect(jsonPath("$.data.shows.length()").value(0));
+    }
+
+    @Test
+    void deactivateRevokesExistingSession() throws Exception {
+        var oldSession = session(staff);
+        mvc.perform(
+                        post(base + "/staff/" + staff.accountId() + "/deactivate")
+                                .with(csrf())
+                                .session(session(owner))
+                                .with(user(owner)))
+                .andExpect(status().isOk());
+        mvc.perform(get(base).session(oldSession).with(user(staff)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void superAdminSeesStaffAndScheduleCanBeCreatedThroughHttp() throws Exception {
+        mvc.perform(get(base).with(user(owner)).session(session(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.staff").isArray());
+        mvc.perform(
+                        post(base + "/" + branch + "/screens/" + screen + "/shows?revision=3")
+                                .session(session(staff))
+                                .with(user(staff))
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(json.writeValueAsString(show(0))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").isNumber());
+        mvc.perform(get(base + "/" + branch).with(user(staff)).session(session(staff)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.shows[0].price").value(950.50));
+    }
+
+    @Test
+    void invitationRequiresOtpAndCannotBeReplayed() throws Exception {
+        String email = UUID.randomUUID() + "@booktix.test";
+        String response =
+                mvc.perform(
+                                post(base + "/invitations")
+                                        .session(session(owner))
+                                        .with(user(owner))
+                                        .with(csrf())
+                                        .contentType("application/json")
+                                        .content(
+                                                json.writeValueAsString(
+                                                        new BranchInvitations.Invite(email))))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        String token = json.readTree(response).get("data").asString();
+        var mac = Mac.getInstance("HmacSHA1");
+        mac.init(
+                new SecretKeySpec(
+                        "12345678901234567890".getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                        "HmacSHA1"));
+        byte[] hash =
+                mac.doFinal(
+                        ByteBuffer.allocate(8)
+                                .putLong(Instant.now().getEpochSecond() / 30)
+                                .array());
+        int value = ByteBuffer.wrap(hash).getInt(hash[19] & 15) & 0x7fffffff;
+        String otp = String.format(Locale.ROOT, "%06d", value % 1000000);
+        String path = "/api/v1/auth/branch-invitations/accept";
+        String payload =
+                json.writeValueAsString(
+                        new BranchInvitations.Accept(
+                                token,
+                                "long-test-password",
+                                "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                                otp));
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload))
+                .andExpect(status().isOk());
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload))
+                .andExpect(status().isBadRequest());
+        assertEquals(
+                1,
+                db.queryForObject(
+                        """
+                        SELECT count(*) FROM account a JOIN admin_authenticator d ON a.account_id=d.admin_id
+                        WHERE email_key=? AND a.status='ACTIVE' AND role='BRANCH_ADMIN'
+                        """,
+                        Integer.class,
+                        email));
+    }
+}

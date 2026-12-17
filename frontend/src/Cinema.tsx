@@ -1,0 +1,743 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { apiRequest } from './api'
+import './Cinema.css'
+
+const root = '/api/v1/admin/cinema'
+const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Request failed. Please try again.')
+const input = (form: FormData, field: string) => String(form.get(field) ?? '')
+const pkTime = (date: Date) => new Date(date.getTime() + 5 * 3600000).toISOString().slice(0, 16)
+
+type Location = { city: string; branch_id: number; name: string; address: string }
+type Branch = Location & { revision: number; city_id: number; status: string }
+type Listing = {
+  screening_id: number
+  title: string
+  price: number
+  branch: string
+  city: string
+  branch_id: number
+  screen: string
+  time: string
+  description: string
+  available: number
+  movie_id: number
+}
+type Schedule = { locations: Location[]; shows: Listing[] }
+type Directory = {
+  branches: Branch[]
+  cities: { city_id: number; name: string }[]
+  staff: { account_id: number; email: string; status: string }[]
+}
+type Show = {
+  screening_id: number
+  screen_id: number
+  movie_id: number
+  title: string
+  start: string
+  price: number
+}
+type Details = {
+  branch: Branch
+  assigned: number[]
+  movies: { movie_id: number; title: string; duration_min: number; description: string }[]
+  screens: { screen_id: number; name: string }[]
+  seats: { seat_id: number; screen_id: number; label: string; seat_type: string; status: string }[]
+  shows: Show[]
+  policies: { version: number; cancellation: number; transfer: number; decision: string }[]
+}
+
+function SeatPreview({ id }: { id: number }) {
+  const [seats, setSeats] = useState<{ label: string; seat_type: string; state: string }[]>()
+  const [message, setMessage] = useState('')
+  async function load() {
+    setMessage('Checking seats…')
+    try {
+      const result = await apiRequest<NonNullable<typeof seats>>('/api/v1/showtimes/' + id + '/seats')
+      setSeats(result)
+      setMessage(result.length ? '' : 'This show is no longer available.')
+    } catch (err) {
+      setSeats(undefined)
+      setMessage(errorText(err))
+    }
+  }
+  return (
+    <details
+      className="seat-preview"
+      onToggle={(event) => {
+        if (event.currentTarget.open) void load()
+      }}
+    >
+      <summary>View seat availability</summary>
+      <span role="status">{message}</span>
+      <div className="cin-seats">
+        {seats?.map((s) => (
+          <span key={s.label} data-state={s.state}>
+            {s.label} · {s.seat_type} · {s.state}
+          </span>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+export function Showtimes() {
+  const [date, setDate] = useState(() => pkTime(new Date()).slice(0, 10))
+  const [city, setCity] = useState('')
+  const [branch, setBranch] = useState('')
+  const [search, setSearch] = useState('')
+  const [schedule, setSchedule] = useState<Schedule>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    if (date)
+      apiRequest<Schedule>('/api/v1/showtimes?date=' + encodeURIComponent(date))
+        .then((data) => {
+          if (live) {
+            setSchedule(data)
+            setError('')
+          }
+        })
+        .catch((e) => {
+          if (live) setError(errorText(e))
+        })
+    return () => {
+      live = false
+    }
+  }, [date])
+  const locations = schedule?.locations ?? []
+  const shows = schedule?.shows.filter(
+    (s) =>
+      (!city || s.city === city) &&
+      (!branch || String(s.branch_id) === branch) &&
+      s.title.toLowerCase().includes(search.trim().toLowerCase()),
+  )
+  return (
+    <section className="panel cinema times">
+      <p className="eyebrow">AT THE CINEMA · PKT</p>
+      <h2>Find a show</h2>
+      <div className="cin-row">
+        <label>
+          City
+          <select
+            value={city}
+            onChange={(e) => {
+              setCity(e.target.value)
+              setBranch('')
+            }}
+          >
+            <option value="">All cities</option>
+            {[...new Set(locations.map((b) => b.city))].map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Branch
+          <select value={branch} onChange={(e) => setBranch(e.target.value)}>
+            <option value="">All branches</option>
+            {locations
+              .filter((b) => !city || b.city === city)
+              .map((b) => (
+                <option key={b.branch_id} value={b.branch_id}>
+                  {b.name} · {b.city}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          Date
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => {
+              setSchedule(undefined)
+              setError('')
+              setDate(e.target.value)
+            }}
+          />
+        </label>
+        <label>
+          Movie
+          <input
+            type="search"
+            placeholder="Search by title"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <button
+          onClick={() => {
+            setCity('')
+            setBranch('')
+            setSearch('')
+          }}
+        >
+          Clear filters
+        </button>
+      </div>
+      <div aria-live="polite">
+        {error ||
+          (!date
+            ? 'Choose a date.'
+            : !shows
+              ? 'Loading showtimes…'
+              : !shows.length
+                ? 'No matching shows. Try another branch, date or title.'
+                : shows.map((s) => (
+                    <article className="show-card" key={s.screening_id}>
+                      <strong>{s.time}</strong>
+                      <div>
+                        <b>{s.title}</b>
+                        <p>
+                          {s.city} · {s.branch} · {s.screen}
+                        </p>
+                        <details>
+                          <summary>Movie details</summary>
+                          {s.description}
+                        </details>
+                      </div>
+                      <div>
+                        PKR {s.price.toFixed(2)}
+                        <p>{s.available ? s.available + ' available' : 'No seats available'}</p>
+                      </div>
+                      <SeatPreview id={s.screening_id} />
+                    </article>
+                  )))}
+      </div>
+    </section>
+  )
+}
+
+function newSecret() {
+  return Array.from(
+    crypto.getRandomValues(new Uint8Array(32)),
+    (n) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[n & 31],
+  ).join('')
+}
+
+export function Invitation() {
+  const [secret, setSecret] = useState(newSecret)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function accept(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    setBusy(true)
+    try {
+      await apiRequest('/api/v1/auth/branch-invitations/accept', {
+        method: 'POST',
+        body: { ...Object.fromEntries(new FormData(form)), secret },
+      })
+      form.reset()
+      setSecret(newSecret())
+      setNote('Account activated. Sign in above with your email and password.')
+    } catch (err) {
+      setNote(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <details className="cinema">
+      <summary>Accept a Branch Admin invitation</summary>
+      <form onSubmit={accept}>
+        <label>
+          Invitation code
+          <input required name="token" autoComplete="off" />
+        </label>
+        <label>
+          New password
+          <input
+            required
+            type="password"
+            autoComplete="new-password"
+            name="password"
+            minLength={12}
+            maxLength={72}
+          />
+        </label>
+        <p>
+          Enter this setup key in your authenticator app, then enter the current code. Keep the key private.
+        </p>
+        <code>{secret}</code>
+        <label>
+          Authenticator code
+          <input name="code" required pattern="[0-9]{6}" inputMode="numeric" />
+        </label>
+        <button disabled={busy}>Activate account</button>
+        <span role="status">{note}</span>
+      </form>
+    </details>
+  )
+}
+
+function BranchFields({ directory, branch }: { directory: Directory; branch?: Branch }) {
+  return (
+    <>
+      <label>
+        City
+        <select name="city" required defaultValue={branch?.city_id}>
+          {directory.cities.map((c) => (
+            <option key={c.city_id} value={c.city_id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Branch name
+        <input required name="name" maxLength={150} defaultValue={branch?.name} />
+      </label>
+      <label>
+        Address
+        <input required name="address" maxLength={500} defaultValue={branch?.address} />
+      </label>
+      <label>
+        Availability
+        <select name="status" defaultValue={branch?.status ?? 'ACTIVE'}>
+          <option value="ACTIVE">Available</option>
+          <option value="INACTIVE">Unavailable</option>
+        </select>
+      </label>
+      <button>{branch ? 'Save branch' : 'Create branch'}</button>
+    </>
+  )
+}
+
+export function CinemaDesk({ global }: { global: boolean }) {
+  const [directory, setDirectory] = useState<Directory>()
+  const [details, setDetails] = useState<Details>()
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [token, setToken] = useState('')
+  const [screenId, setScreenId] = useState(0)
+  const branch = details?.branch
+  const screen = details?.screens.find((s) => s.screen_id === screenId) ?? details?.screens[0]
+
+  async function refresh(id?: number) {
+    setBusy(true)
+    setNotice('')
+    try {
+      const next = await apiRequest<Directory>(root)
+      const selected = next.branches.find((b) => b.branch_id === id) ?? next.branches[0]
+      setDirectory(next)
+      setDetails(selected ? await apiRequest<Details>(root + '/' + selected.branch_id) : undefined)
+    } catch (e) {
+      setDirectory(undefined)
+      setDetails(undefined)
+      setNotice(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save(path: string, body?: unknown, method = 'POST', local = true) {
+    setBusy(true)
+    setNotice('')
+    setToken('')
+    const base = local ? root + '/' + branch?.branch_id : root
+    const revision = local ? (path.includes('?') ? '&' : '?') + 'revision=' + branch?.revision : ''
+    try {
+      const result = await apiRequest<{ id: number } | string>(base + path + revision, { method, body })
+      if (typeof result === 'string') setToken(result)
+      const id = path === '/branches' && typeof result !== 'string' ? result.id : branch?.branch_id
+      await refresh(id)
+      setNotice((previous) => previous || 'Changes saved.')
+    } catch (e) {
+      setNotice(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function submit(action: (data: FormData) => void) {
+    return (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault()
+      action(new FormData(e.currentTarget))
+    }
+  }
+  function branchBody(f: FormData) {
+    return {
+      name: f.get('name'),
+      address: f.get('address'),
+      city: Number(f.get('city')),
+      active: f.get('status') === 'ACTIVE',
+    }
+  }
+  function showForm(show?: Show) {
+    if (!screen || !details) return null
+    const path = '/screens/' + screen.screen_id + '/shows' + (show ? '/' + show.screening_id : '')
+    return (
+      <form
+        className="cin-row"
+        onSubmit={submit((f) =>
+          save(
+            path,
+            {
+              movie: Number(f.get('movie')),
+              start: input(f, 'start') + ':00+05:00',
+              price: Number(f.get('price')),
+            },
+            show ? 'PUT' : 'POST',
+          ),
+        )}
+      >
+        <label>
+          Movie
+          <select required name="movie" defaultValue={show?.movie_id}>
+            {details.movies.map((m) => (
+              <option key={m.movie_id} value={m.movie_id}>
+                {m.title} · {m.duration_min} min
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Start (PKT)
+          <input
+            type="datetime-local"
+            required
+            name="start"
+            defaultValue={show && pkTime(new Date(show.start))}
+          />
+        </label>
+        <label>
+          Price (PKR)
+          <input
+            type="number"
+            required
+            min="0"
+            max="9999999999.99"
+            step="0.01"
+            name="price"
+            defaultValue={show?.price}
+          />
+        </label>
+        <button>{show ? 'Update show' : 'Schedule show'}</button>
+      </form>
+    )
+  }
+
+  return (
+    <article className="panel panel-wide cinema">
+      <p className="eyebrow">{global ? 'SYSTEM-WIDE · SUPER ADMIN' : 'ASSIGNED BRANCHES'}</p>
+      <div className="cin-row">
+        <h2>Cinema management</h2>
+        <button disabled={busy} onClick={() => refresh(branch?.branch_id)}>
+          {directory ? 'Refresh' : 'Open workspace'}
+        </button>
+      </div>
+      <p role="status">{busy ? 'Working…' : notice}</p>
+      {directory && (
+        <fieldset disabled={busy}>
+          {global && (
+            <>
+              <details>
+                <summary>Cities and new branches</summary>
+                <form
+                  className="cin-row"
+                  onSubmit={submit((f) => save('/cities', { name: f.get('name') }, 'POST', false))}
+                >
+                  <label>
+                    City name
+                    <input name="name" required maxLength={120} />
+                  </label>
+                  <button>Add city</button>
+                </form>
+                <form
+                  className="cin-row"
+                  onSubmit={submit((f) => save('/branches', branchBody(f), 'POST', false))}
+                >
+                  <BranchFields directory={directory} />
+                </form>
+              </details>
+              <details>
+                <summary>Staff invitations and access</summary>
+                <form
+                  className="cin-row"
+                  onSubmit={submit((f) => save('/invitations', { email: f.get('email') }, 'POST', false))}
+                >
+                  <label>
+                    Branch Admin email
+                    <input type="email" required name="email" />
+                  </label>
+                  <button>Issue invitation</button>
+                </form>
+                {token && (
+                  <div>
+                    Share privately with the recipient. Valid for 24 hours. <code>{token}</code>
+                    <button onClick={() => setToken('')}>Dismiss</button>
+                  </div>
+                )}
+                {directory.staff.map((a) => (
+                  <div key={a.account_id} className="cin-row">
+                    <span>
+                      {a.email} · {a.status}
+                    </span>
+                    <button
+                      onClick={() => {
+                        if (window.confirm('Revoke all access for ' + a.email + '?'))
+                          void save('/staff/' + a.account_id + '/deactivate', undefined, 'POST', false)
+                      }}
+                    >
+                      Deactivate
+                    </button>
+                  </div>
+                ))}
+              </details>
+            </>
+          )}
+          {!branch || !details ? (
+            <p>No branches available for this account.</p>
+          ) : (
+            <>
+              <label>
+                Working branch
+                <select value={branch.branch_id} onChange={(e) => refresh(Number(e.target.value))}>
+                  {directory.branches.map((b) => (
+                    <option value={b.branch_id} key={b.branch_id}>
+                      {b.city} · {b.name} (#{b.branch_id})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div key={branch.branch_id + '-' + branch.revision}>
+                <h3>
+                  {branch.name} · {branch.status}
+                </h3>
+                {global ? (
+                  <>
+                    <form className="cin-row" onSubmit={submit((f) => save('', branchBody(f), 'PUT'))}>
+                      <BranchFields directory={directory} branch={branch} />
+                    </form>
+                    <h3>Branch assignments</h3>
+                    {directory.staff
+                      .filter((a) => a.status === 'ACTIVE')
+                      .map((a) => {
+                        const assigned = details.assigned.includes(a.account_id)
+                        return (
+                          <div key={a.account_id} className="cin-row">
+                            <span>{a.email}</span>
+                            <button
+                              onClick={() =>
+                                save('/staff/' + a.account_id + '?assigned=' + !assigned, undefined, 'PUT')
+                              }
+                            >
+                              {assigned ? 'Revoke assignment' : 'Assign here'}
+                            </button>
+                            {assigned && directory.branches.length > 1 && (
+                              <form
+                                className="cin-row"
+                                onSubmit={submit((f) => {
+                                  const dest = directory.branches.find(
+                                    (b) => b.branch_id === Number(f.get('destination')),
+                                  )
+                                  if (dest)
+                                    void save(
+                                      '/staff/' +
+                                        a.account_id +
+                                        '/move?destination=' +
+                                        dest.branch_id +
+                                        '&destinationRevision=' +
+                                        dest.revision,
+                                      undefined,
+                                      'PUT',
+                                    )
+                                })}
+                              >
+                                <label>
+                                  Move to
+                                  <select required name="destination" defaultValue="">
+                                    <option value="" disabled>
+                                      Choose branch
+                                    </option>
+                                    {directory.branches
+                                      .filter((b) => b.branch_id !== branch.branch_id)
+                                      .map((b) => (
+                                        <option key={b.branch_id} value={b.branch_id}>
+                                          {b.city} · {b.name}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </label>
+                                <button>Reassign</button>
+                              </form>
+                            )}
+                          </div>
+                        )
+                      })}
+                  </>
+                ) : (
+                  branch.status === 'ACTIVE' && (
+                    <>
+                      <details>
+                        <summary>Branch movie descriptions</summary>
+                        {details.movies.map((m) => (
+                          <form
+                            className="cin-row"
+                            key={m.movie_id}
+                            onSubmit={submit((f) =>
+                              save('/movies/' + m.movie_id, { description: f.get('description') }, 'PUT'),
+                            )}
+                          >
+                            <label>
+                              {m.title}
+                              <textarea
+                                name="description"
+                                defaultValue={m.description}
+                                required
+                                maxLength={4000}
+                              />
+                            </label>
+                            <button>Save description</button>
+                          </form>
+                        ))}
+                      </details>
+                      <form
+                        className="cin-row"
+                        onSubmit={submit((f) => save('/screens', { name: f.get('name') }))}
+                      >
+                        <label>
+                          New screen
+                          <input required name="name" maxLength={100} />
+                        </label>
+                        <button>Add screen</button>
+                      </form>
+                      {screen && (
+                        <div key={screen.screen_id}>
+                          <div className="cin-row">
+                            <label>
+                              Screen
+                              <select
+                                value={screen.screen_id}
+                                onChange={(e) => setScreenId(Number(e.target.value))}
+                              >
+                                {details.screens.map((s) => (
+                                  <option value={s.screen_id} key={s.screen_id}>
+                                    {s.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <form
+                              className="cin-row"
+                              onSubmit={submit((f) =>
+                                save('/screens/' + screen.screen_id, { name: f.get('name') }, 'PUT'),
+                              )}
+                            >
+                              <label>
+                                Screen name
+                                <input required name="name" defaultValue={screen.name} maxLength={100} />
+                              </label>
+                              <button>Rename</button>
+                            </form>
+                          </div>
+                          <h3>Seat layout · {screen.name}</h3>
+                          <div className="cin-seats">
+                            {details.seats
+                              .filter((s) => s.screen_id === screen.screen_id)
+                              .map((s) => (
+                                <button
+                                  key={s.seat_id}
+                                  aria-pressed={s.status !== 'ACTIVE'}
+                                  title={s.seat_type}
+                                  onClick={() =>
+                                    save(
+                                      '/seats/' + s.seat_id + '?blocked=' + (s.status === 'ACTIVE'),
+                                      undefined,
+                                      'PUT',
+                                    )
+                                  }
+                                >
+                                  {s.label} · {s.status === 'ACTIVE' ? 'Block' : 'Unblock'}
+                                </button>
+                              ))}
+                          </div>
+                          <form
+                            className="cin-row"
+                            onSubmit={submit((f) =>
+                              save('/screens/' + screen.screen_id + '/seats', {
+                                label: f.get('label'),
+                                type: f.get('type'),
+                              }),
+                            )}
+                          >
+                            <label>
+                              Seat label
+                              <input required name="label" placeholder="A1" maxLength={20} />
+                            </label>
+                            <label>
+                              Seat type
+                              <input required name="type" defaultValue="STANDARD" maxLength={30} />
+                            </label>
+                            <button>Add seat</button>
+                          </form>
+                          <h3>Upcoming shows · {screen.name}</h3>
+                          {details.shows
+                            .filter((s) => s.screen_id === screen.screen_id)
+                            .map((s) => (
+                              <details key={s.screening_id}>
+                                <summary>
+                                  {pkTime(new Date(s.start)).replace('T', ' ')} · {s.title} · PKR {s.price}
+                                </summary>
+                                {showForm(s)}
+                              </details>
+                            ))}
+                          {showForm()}
+                        </div>
+                      )}
+                      <h3>Propose deadlines</h3>
+                      <form
+                        className="cin-row"
+                        onSubmit={submit((f) =>
+                          save('/policies', {
+                            cancellation: Number(f.get('cancel')),
+                            transfer: Number(f.get('transfer')),
+                          }),
+                        )}
+                      >
+                        <label>
+                          Cancellation (minutes before show)
+                          <input type="number" name="cancel" required min="1" />
+                        </label>
+                        <label>
+                          Transfer (minutes before show)
+                          <input type="number" name="transfer" required min="0" />
+                        </label>
+                        <button>Submit for review</button>
+                      </form>
+                    </>
+                  )
+                )}
+                <h3>Policy history</h3>
+                {details.policies.map((p) => (
+                  <div key={p.version} className="cin-row">
+                    <span>
+                      v{p.version} · Cancel {p.cancellation} min / Transfer {p.transfer} min before start ·{' '}
+                      {p.decision}
+                    </span>
+                    {global && p.decision === 'PENDING' && (
+                      <>
+                        <button
+                          onClick={() => save('/policies/' + p.version + '?approve=true', undefined, 'PUT')}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => save('/policies/' + p.version + '?approve=false', undefined, 'PUT')}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </fieldset>
+      )}
+    </article>
+  )
+}

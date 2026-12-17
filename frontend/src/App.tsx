@@ -7,6 +7,7 @@ import {
 import type { AccountProfile, ActiveSession, BranchInfo, LoginResult } from './api'
 import MovieCatalogue from './MovieCatalogue'
 import './App.css'
+import { CinemaDesk, Invitation, Showtimes } from './Cinema'
 
 type AuthMode = 'customer' | 'admin'
 type AppSection = 'catalogue' | 'account'
@@ -323,6 +324,7 @@ function App() {
           </div>
         )}
 
+        {activeSection === 'catalogue' && <Showtimes />}
         {activeSection === 'catalogue' && <MovieCatalogue account={account} />}
 
         {activeSection === 'account' && !account && (
@@ -446,7 +448,7 @@ function App() {
                   </p>
                 )}
                 {authMode === 'admin' && (
-                  <p className="field-note admin-note">Administrator access requires your password and authenticator code.</p>
+                  <Invitation />
                 )}
               </>
             )}
@@ -521,6 +523,7 @@ function App() {
         {activeSection === 'account'
           && (account?.role === 'BRANCH_ADMIN' || account?.role === 'SUPER_ADMIN') && (
           <section className="dashboard" aria-label="Administrator account">
+            <CinemaDesk key={account.accountId} global={account.role === 'SUPER_ADMIN'} />
             <article className="panel">
               <p className="eyebrow">ADMINISTRATOR ACCOUNT</p>
               <h2>{formatRole(account.role)} access</h2>
