@@ -22,6 +22,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.databind.ObjectMapper;
@@ -491,6 +492,56 @@ class CinemaIntegrationTests {
         mvc.perform(delete("/api/v1/holds/" + holdId)
                 .with(user(ownerCustomer)).session(session(ownerCustomer)).with(csrf()))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCustomersCannotHoldTheSameSeat() throws Exception {
+        long screening = schedule();
+        long firstCustomer = customer();
+        long secondCustomer = customer();
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var startGate = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+
+        try {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                startGate.await();
+                try {
+                    holds.create(firstCustomer, screening, List.of(seat));
+                    return true;
+                } catch (ResponseStatusException conflict) {
+                    return false;
+                }
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                startGate.await();
+                try {
+                    holds.create(secondCustomer, screening, List.of(seat));
+                    return true;
+                } catch (ResponseStatusException conflict) {
+                    return false;
+                }
+            });
+
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            startGate.countDown();
+            boolean firstSucceeded = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            boolean secondSucceeded = second.get(10, java.util.concurrent.TimeUnit.SECONDS);
+
+            assertNotEquals(firstSucceeded, secondSucceeded,
+                "Exactly one customer may acquire a hold for the same seat.");
+            assertEquals(1, db.queryForObject(
+                "SELECT count(*) FROM seat_hold WHERE screening_id=? AND status='ACTIVE'",
+                Integer.class, screening));
+            assertEquals("HELD", db.queryForObject(
+                "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",
+                String.class, screening, seat));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
 }
