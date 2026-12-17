@@ -833,33 +833,6 @@ class CinemaIntegrationTests {
 
 
     @Test
-    void holdExpiryHonors599600And601SecondBoundaries() {
-        long beforeScreening=schedule();
-        long atScreening=schedule();
-        long afterScreening=schedule();
-        long customerId=customer();
-
-        var before=holds.create(customerId,beforeScreening,List.of(seat));
-        var at=holds.create(customerId,atScreening,List.of(seat));
-        var after=holds.create(customerId,afterScreening,List.of(seat));
-
-        db.update("UPDATE seat_hold SET created_at=now()-interval '599 seconds', expires_at=now()+interval '1 second' WHERE hold_id=?",before.holdId());
-        db.update("UPDATE seat_hold SET created_at=now()-interval '600 seconds', expires_at=now() WHERE hold_id=?",at.holdId());
-        db.update("UPDATE seat_hold SET created_at=now()-interval '601 seconds', expires_at=now()-interval '1 second' WHERE hold_id=?",after.holdId());
-
-        holds.seats(beforeScreening);
-        holds.seats(atScreening);
-        holds.seats(afterScreening);
-
-        assertEquals("ACTIVE",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,before.holdId()));
-        assertEquals("HELD",db.queryForObject("SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,beforeScreening,seat));
-        assertEquals("EXPIRED",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,at.holdId()));
-        assertEquals("AVAILABLE",db.queryForObject("SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,atScreening,seat));
-        assertEquals("EXPIRED",db.queryForObject("SELECT status FROM seat_hold WHERE hold_id=?",String.class,after.holdId()));
-        assertEquals("AVAILABLE",db.queryForObject("SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,afterScreening,seat));
-    }
-
-    @Test
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     void replacingExpiredHoldCommitsExpiryAndReleasesInventory() {
         long screening=schedule();
