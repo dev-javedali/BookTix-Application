@@ -107,7 +107,13 @@ It records branch purpose, commits, pull requests and integration status.
 - Tests: 54 passed, 0 failures, 0 errors, 0 skipped.
 - Scope: customer seat selection, eight-minute holds, owner-only release, expiry cleanup, Flyway V5 indexes and integration tests.
 - Details: [M04 implementation](M04_SEAT_SELECTION_AND_HOLDS_IMPLEMENTATION.md)
-- Details: [M04 implementation](M04_SEAT_SELECTION_AND_HOLDS_IMPLEMENTATION.md)
+- QA-discovered correction: direct release after expiry now runs expiry cleanup first; regression test added in PR #8.
+- Correction branch: fix/M04-expired-hold-release
+- Correction commits: 27dcec8, 1be352c, 59d2dac, 1950484
+- Correction PR: [#8](https://github.com/dev-javedali/BookTix-Application/pull/8)
+- Correction merge commit: c688ac62bf42e7af50c1fbbc76ad80f52a1d3a79
+- Correction CI: run 50170160307 passed Backend Build and Tests and Frontend Build and Lint.
+- Independent QA retest: pending isolated QA environment and evidence.
 
 ## Branch Management Policy
 
