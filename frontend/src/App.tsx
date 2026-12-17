@@ -324,7 +324,7 @@ function App() {
           </div>
         )}
 
-        {activeSection === 'catalogue' && <Showtimes />}
+        {activeSection === 'catalogue' && <Showtimes account={account} />}
         {activeSection === 'catalogue' && <MovieCatalogue account={account} />}
 
         {activeSection === 'account' && !account && (
