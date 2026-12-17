@@ -242,7 +242,10 @@ public class SeatHoldService {
               AND hold_id IN (SELECT hold_id FROM seat_hold WHERE screening_id=? AND status='ACTIVE'
                 AND (expires_at<=now() OR (SELECT starts_at FROM screening WHERE screening_id=?)<=now()))
             """,screeningId,screeningId,screeningId);
-        db.update("UPDATE seat_hold SET status='EXPIRED' WHERE screening_id=? AND status='ACTIVE' AND expires_at<=now()",screeningId);
+        db.update("""
+            UPDATE seat_hold SET status='EXPIRED' WHERE screening_id=? AND status='ACTIVE'
+              AND (expires_at<=now() OR (SELECT starts_at FROM screening WHERE screening_id=?)<=now())
+            """,screeningId,screeningId);
     }
 
     private record Show(long screenId,BigDecimal price) {}
