@@ -1,6 +1,5 @@
 package com.booktix.admin;
 
-import java.sql.SQLException;
 import org.flywaydb.core.api.callback.Callback;
 import org.flywaydb.core.api.callback.Context;
 import org.flywaydb.core.api.callback.Event;
@@ -29,7 +28,7 @@ public class BackupMigrationConfiguration implements Callback {
     }
 
     @Override
-    public void handle(Event event, Context context) throws SQLException {
+    public void handle(Event event, Context context) {
         if (event == Event.BEFORE_MIGRATE) {
             Boolean exists = jdbc.queryForObject(
                 "SELECT to_regclass('public.backup') IS NOT NULL", Boolean.class);
@@ -41,7 +40,7 @@ public class BackupMigrationConfiguration implements Callback {
                 backups.recordExtendedMetadata(backupId);
                 backupId = null;
             } catch (Exception failure) {
-                throw new SQLException("Pre-migration backup metadata could not be finalized.", failure);
+                throw new IllegalStateException("Pre-migration backup metadata could not be finalized.", failure);
             }
         }
     }
