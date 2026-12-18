@@ -32,6 +32,7 @@ public class BackupService {
     private final JdbcTemplate jdbc;
     private final String storageDirectory;
     private final String pgDump;
+    private final String pgRestore;
     private final String jdbcUrl;
     private final String databaseUser;
     private final String databasePassword;
@@ -41,6 +42,7 @@ public class BackupService {
             JdbcTemplate jdbc,
             @Value("${booktix.backup.storage-dir:./var/backups}") String storageDirectory,
             @Value("${booktix.backup.pg-dump:pg_dump}") String pgDump,
+            @Value("${booktix.backup.pg-restore:pg_restore}") String pgRestore,
             @Value("${spring.datasource.url}") String jdbcUrl,
             @Value("${spring.datasource.username}") String databaseUser,
             @Value("${spring.datasource.password}") String databasePassword,
@@ -48,6 +50,7 @@ public class BackupService {
         this.jdbc = jdbc;
         this.storageDirectory = storageDirectory;
         this.pgDump = pgDump;
+        this.pgRestore = pgRestore;
         this.jdbcUrl = jdbcUrl;
         this.databaseUser = databaseUser;
         this.databasePassword = databasePassword;
@@ -98,6 +101,7 @@ public class BackupService {
             }
             int exit = process.waitFor();
             if (exit != 0) throw new IllegalStateException("Database backup command failed.");
+            verifyArchive(temporary, key);
             restrictFile(temporary);
             Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             long size = Files.size(destination);
@@ -138,8 +142,25 @@ public class BackupService {
         return new DatabaseLocation(host, port, database);
     }
 
+    private void verifyArchive(Path encryptedFile, byte[] key) throws Exception {
+        Process verifier = new ProcessBuilder(pgRestore, "--list", "-")
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try (var input = Files.newInputStream(encryptedFile)) {
+            byte[] nonce = input.readNBytes(NONCE_BYTES);
+            if (nonce.length != NONCE_BYTES) throw new IllegalStateException("Backup archive header is incomplete.");
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
+                new GCMParameterSpec(GCM_TAG_BITS, nonce));
+            try (var decrypted = new javax.crypto.CipherInputStream(input, cipher);
+                 var target = verifier.getOutputStream()) {
+                decrypted.transferTo(target);
+            }
+        }
+        if (verifier.waitFor() != 0) throw new IllegalStateException("Backup archive verification failed.");
+    }
+
     private void expireOldBackups(Path directory) throws IOException {
-        var cutoff = Instant.now().minus(RETENTION_DAYS, ChronoUnit.DAYS);
         var expired = jdbc.query("""
             SELECT backup_id,storage_ref FROM backup
             WHERE result='SUCCESS' AND retention_until < now() AND storage_ref IS NOT NULL
