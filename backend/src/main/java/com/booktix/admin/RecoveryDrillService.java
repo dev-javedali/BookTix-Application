@@ -2,7 +2,6 @@ package com.booktix.admin;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -78,11 +77,12 @@ public class RecoveryDrillService {
             if (create.waitFor() != 0) throw new IllegalStateException("Could not create isolated restore database.");
             databaseCreated = true;
 
-            Process restore = new ProcessBuilder(pgRestore, "--exit-on-error", "--no-owner",
+            ProcessBuilder restoreBuilder = new ProcessBuilder(pgRestore, "--exit-on-error", "--no-owner",
                 "--no-acl", "--host", location.host(), "--port", location.port(),
                 "--username", user, "--dbname", isolatedDatabase, "-")
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            restore.environment().put("PGPASSWORD", password);
+                .redirectError(ProcessBuilder.Redirect.DISCARD);
+            restoreBuilder.environment().put("PGPASSWORD", password);
+            Process restore = restoreBuilder.start();
             try (var input = Files.newInputStream(archive)) {
                 byte[] nonce = input.readNBytes(NONCE_BYTES);
                 if (nonce.length != NONCE_BYTES) throw new IllegalStateException("Backup archive header is incomplete.");
