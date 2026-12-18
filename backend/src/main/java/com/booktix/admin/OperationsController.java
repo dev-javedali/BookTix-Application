@@ -50,7 +50,7 @@ public class OperationsController {
     @GetMapping("/service-health")
     public ApiResponse<Map<String, Object>> serviceHealth(
         @AuthenticationPrincipal AccountPrincipal actor) {
-        return ApiResponse.ok("Service health", operations.backupStatus());
+        return ApiResponse.ok("Service health", operations.backupStatus(actor));
     }
 
     @PostMapping("/maintenance")
