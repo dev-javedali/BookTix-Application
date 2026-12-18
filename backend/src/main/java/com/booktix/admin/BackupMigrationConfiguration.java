@@ -21,8 +21,10 @@ import org.flywaydb.core.api.callback.Context;
 import org.flywaydb.core.api.callback.Event;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 
 @Component
+@Profile("!test")
 public class BackupMigrationConfiguration implements Callback {
     private static final int NONCE_BYTES = 12;
     private final String storageDirectory;
