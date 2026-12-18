@@ -15,3 +15,5 @@
 .operations input { width: 100%; max-width: 34rem; padding: .65rem; border: 1px solid var(--line, #bbb); border-radius: .5rem; }
 .operations-branch-form { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; }
 .operations-branch-form label { min-width: 12rem; }
+
+.service-notice { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; padding: .9rem 1rem; border: 1px solid #b7791f; border-radius: .75rem; background: #fff8e6; color: #704b12; }
