@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Map;
 import javax.crypto.Cipher;
 import javax.crypto.CipherOutputStream;
 import javax.crypto.spec.GCMParameterSpec;
@@ -106,12 +107,19 @@ public class BackupService {
             Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             long size = Files.size(destination);
             String checksum = HexFormat.of().formatHex(digest.digest());
-            jdbc.update("""
-                UPDATE backup SET storage_ref=?,result='SUCCESS',verified_at=now(),
-                    sha256=?,size_bytes=?,retention_until=now()+interval '30 days',failure_reason=NULL
-                WHERE backup_id=?
-                """, destination.toString(), checksum, size, id);
-            expireOldBackups(directory);
+            if (hasExtendedMetadata()) {
+                jdbc.update("""
+                    UPDATE backup SET storage_ref=?,result='SUCCESS',verified_at=now(),
+                        sha256=?,size_bytes=?,retention_until=now()+interval '30 days',failure_reason=NULL
+                    WHERE backup_id=?
+                    """, destination.toString(), checksum, size, id);
+                expireOldBackups(directory);
+            } else {
+                jdbc.update("""
+                    UPDATE backup SET storage_ref=?,result='SUCCESS',verified_at=now()
+                    WHERE backup_id=?
+                    """, destination.toString(), id);
+            }
             return id;
         } catch (Exception failure) {
             if (temporary != null) {
@@ -123,6 +131,28 @@ public class BackupService {
                 """, "Backup failed; previous verified backups were retained.", id);
             throw new IllegalStateException("BookTix backup failed. Check backup host configuration.", failure);
         }
+    }
+
+    public void recordExtendedMetadata(long backupId) throws Exception {
+        Map<String, Object> row = jdbc.queryForMap(
+            "SELECT storage_ref FROM backup WHERE backup_id=? AND result='SUCCESS'", backupId);
+        Path file = Path.of((String) row.get("storage_ref")).toAbsolutePath().normalize();
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (var input = Files.newInputStream(file);
+             var checked = new java.security.DigestInputStream(input, digest)) {
+            checked.transferTo(OutputStream.nullOutputStream());
+        }
+        jdbc.update("""
+            UPDATE backup SET sha256=?,size_bytes=?,retention_until=now()+interval '30 days'
+            WHERE backup_id=?
+            """, HexFormat.of().formatHex(digest.digest()), Files.size(file), backupId);
+    }
+
+    private boolean hasExtendedMetadata() {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='backup' AND column_name='sha256')
+            """, Boolean.class));
     }
 
     private byte[] decodeKey() {
