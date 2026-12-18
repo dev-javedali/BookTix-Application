@@ -93,6 +93,9 @@ export async function apiRequest<T>(
     body,
     credentials: 'include',
   })
+  if (!response.headers.get('content-type')?.includes('json')) {
+    throw new ApiError('The booking service is unavailable. Please try again later.', response.status)
+  }
   const payload = (await response.json()) as ApiResponse<T> & {
     errors?: string[]
   }

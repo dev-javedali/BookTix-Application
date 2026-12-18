@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import { ApiError, apiRequest } from './api'
 import type { AccountProfile } from './api'
 import './Cinema.css'
+import { bundledPoster } from './artwork'
 
 const root = '/api/v1/admin/cinema'
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Request failed. Please try again.')
@@ -81,11 +82,11 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
   const [remaining,setRemaining]=useState(0)
 
   useEffect(() => {
-    if (!hold) { setRemaining(0); return }
+    if (!hold) return
     const update = () => setRemaining(Math.max(0,Math.ceil((Date.parse(hold.expiresAt)-Date.now())/1000)))
-    update()
+    const initial = window.setTimeout(update, 0)
     const interval = window.setInterval(update,1000)
-    return () => window.clearInterval(interval)
+    return () => { window.clearTimeout(initial); window.clearInterval(interval) }
   }, [hold])
 
   useEffect(() => {
@@ -103,6 +104,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
   }, [hold, id])
 
   async function load() {
+    if (account?.role !== 'CUSTOMER') return
     setMessage('Checking seats…')
     try { setSeats(await apiRequest<typeof seats>('/api/v1/showtimes/'+id+'/seats')); if (!hold) setSelected([]); setMessage('') }
     catch(e) { setMessage(errorText(e)) }
@@ -178,22 +180,39 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
   const remainingMinutes = Math.floor(remaining/60)
   const remainingSeconds = String(remaining%60).padStart(2,'0')
 
-  return <details className="seat-preview" onToggle={e=>{if(e.currentTarget.open) void load()}}>
+  const rows = new Map<string, typeof seats>()
+  for (const seat of seats) {
+    const row = seat.label.match(/^[A-Za-z]+/)?.[0] ?? ''
+    if (!rows.has(row)) rows.set(row, [])
+    rows.get(row)?.push(seat)
+  }
+  return <details className="seat-preview"  onToggle={e=>{if(e.currentTarget.open) void load()}}>
     <summary>Select seats</summary>
-    {!account && <p>Sign in with a customer account to select seats.</p>}
+    {!account && <a className="action" href="#account">Sign in to select seats</a>}
+    {account && account.role !== 'CUSTOMER' && <p>Use a customer account to book seats.</p>}
     {account?.role==='CUSTOMER' && <>
-      <p className="seat-legend">Green: available · Amber: held · Red: booked · Grey: blocked</p>
+      <div className="booking-layout"><div className="auditorium">
       <div className="seat-screen">SCREEN</div>
-      <div className="cin-seats seat-picker">{seats.map(seat=>{
+      <div className="seat-picker" role="region" aria-label="Seat map" tabIndex={0}>{Array.from(rows, ([row, group]) =>
+        <div className="seat-row" key={row}>
+        {group.sort((a,b) => a.label.localeCompare(b.label, 'en', {numeric:true})).map(seat=>{
         const chosen=selected.includes(seat.seat_id)
         const ownHeld=!!hold?.seatIds?.includes(seat.seat_id)
         return <button type="button" key={seat.seat_id} data-state={chosen?'SELECTED':seat.state}
-          aria-pressed={chosen} disabled={busy||!!pending||(seat.state!=='AVAILABLE'&&!chosen&&!ownHeld)}
+          aria-label={seat.label + ' ' + seat.seat_type + ' ' + (chosen ? 'selected' : seat.state)}
+          title={seat.label + ' · ' + seat.seat_type}
+          aria-pressed={chosen} disabled={busy||!!pending||(!chosen && selected.length >= 12)||(seat.state!=='AVAILABLE'&&!chosen&&!ownHeld)}
           onClick={()=>setSelected(current=>chosen?current.filter(x=>x!==seat.seat_id):current.length<12?[...current,seat.seat_id]:current)}>
           {seat.label}<small>{seat.seat_type}</small>
         </button>
-      })}</div>
-      <p>{selected.length}/12 seats selected</p>
+      })}</div>)}</div>
+      <div className="seat-legend"><span>Available</span><span>Selected</span><span>Held</span><span>Booked</span><span>Blocked</span></div>
+      </div><div className="selection">
+      <h3>Selected tickets · {selected.length}/12</h3>
+      <div className="ticket-chips">{seats.filter(s=>selected.includes(s.seat_id)).map(s=>
+        <button type="button" key={s.seat_id} disabled={busy || !!pending} aria-label={'Remove ' + s.label}
+          onClick={()=>setSelected(ids=>ids.filter(id=>id!==s.seat_id))}>{s.label} ×</button>)}</div>
+      <p>Subtotal · PKR {(show.price * selected.length).toLocaleString('en-PK')}</p>
       <button type="button" disabled={busy||!!pending||!selected.length} onClick={()=>void (hold?replaceHold():createHold())}>
         {busy?'Please wait…':hold?'Update held seats':'Hold selected seats'}
       </button>
@@ -219,6 +238,8 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
           <button type="button" disabled={busy} onClick={() => void releaseHold()}>Release hold</button>
         </div>}
       </div>}
+      <button type="button" disabled={busy || !!pending} onClick={()=>void load()}>Refresh seats</button>
+      </div></div>
     </>}
     {pending && account?.role === 'CUSTOMER' && (
       <button type="button" disabled={busy} onClick={() => void pay(pending)}>
@@ -227,15 +248,16 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
     )}
     {receipt && <p role="status">{receipt}</p>}
     <span role="status">{message}</span>
-    <button type="button" disabled={busy} onClick={()=>void load()}>Refresh seats</button>
   </details>
 }
 
-export function Showtimes({ account }: { account: AccountProfile | null }) {
+export function Showtimes({ account, initialTitle }: { account: AccountProfile | null, initialTitle: string }) {
+  const [today] = useState(() => pkTime(new Date()).slice(0, 10))
+  const days = Array.from({length: 7}, (_,i) => pkTime(new Date(Date.parse(today) + i*86400000)).slice(0,10))
   const [date, setDate] = useState(() => pkTime(new Date()).slice(0, 10))
   const [city, setCity] = useState('')
   const [branch, setBranch] = useState('')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialTitle)
   const [schedule, setSchedule] = useState<Schedule>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -265,7 +287,14 @@ export function Showtimes({ account }: { account: AccountProfile | null }) {
   return (
     <section className="panel cinema times">
       <p className="eyebrow">AT THE CINEMA · PKT</p>
-      <h2>Find a show</h2>
+      <h1>Showtimes</h1>
+      <div className="days">{days.map(day =>
+        <button key={day} aria-pressed={date === day} onClick={()=>{
+          if(day !== date) { setSchedule(undefined); setError(''); setDate(day) }
+        }}>
+          {new Date(day+'T12:00:00').toLocaleDateString('en', {weekday:'short'})}
+          <b>{day.slice(-2)}</b>
+        </button>)}</div>
       <div className="cin-row">
         <label>
           City
@@ -298,7 +327,7 @@ export function Showtimes({ account }: { account: AccountProfile | null }) {
         <label>
           Date
           <input
-            type="date"
+            type="date" min={today}
             value={date}
             onChange={(e) => {
               setSchedule(undefined)
@@ -338,6 +367,7 @@ export function Showtimes({ account }: { account: AccountProfile | null }) {
                     <article className="show-card" key={s.screening_id}>
                       <strong>{s.time}</strong>
                       <div>
+                        {bundledPoster(s.title) && <img className="listing-art" src={bundledPoster(s.title)} alt="" />}
                         <b>{s.title}</b>
                         <p>
                           {s.city} · {s.branch} · {s.screen}

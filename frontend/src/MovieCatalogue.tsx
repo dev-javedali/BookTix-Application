@@ -4,6 +4,8 @@ import type { FormEvent } from 'react'
 import { ApiError, apiRequest } from './api'
 import type { AccountProfile, Movie } from './api'
 import './MovieCatalogue.css'
+import { artwork, showLink } from './artwork'
+import { Spotlight } from './Spotlight'
 
 interface MovieCatalogueProps {
   account: AccountProfile | null
@@ -48,6 +50,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
   const [languages, setLanguages] = useState<string[]>([])
   const [filters, setFilters] = useState<MovieFilters>(EMPTY_FILTERS)
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null)
+  const [editing, setEditing] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [movieForm, setMovieForm] = useState<MovieForm>(EMPTY_MOVIE_FORM)
   const [loading, setLoading] = useState(true)
@@ -124,6 +127,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
         ? `/api/v1/admin/movies/${movieId}`
         : `/api/v1/movies/${movieId}`
       setSelectedMovie(await apiRequest<Movie>(path))
+      window.scrollTo(0, 0)
     } catch (requestError) {
       setError(messageFor(requestError))
     } finally {
@@ -132,6 +136,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
   }
 
   function startCreate() {
+    setEditing(true)
     setEditingId(null)
     setMovieForm(EMPTY_MOVIE_FORM)
     if (posterInput.current) posterInput.current.value = ''
@@ -141,6 +146,8 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
   }
 
   function startEdit(movie: Movie) {
+    setEditing(true)
+    window.scrollTo(0, 0)
     setEditingId(movie.movieId)
     setMovieForm({
       title: movie.title,
@@ -192,6 +199,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
           posterError = messageFor(requestError)
         }
       }
+      setEditing(false)
       setEditingId(null)
       setMovieForm(EMPTY_MOVIE_FORM)
       if (posterInput.current) posterInput.current.value = ''
@@ -267,8 +275,9 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
   }
 
   return (
-    <section className="catalogue" aria-labelledby="catalogue-heading">
-      <div className="catalogue-heading">
+    <section className="catalogue" aria-label="Movie catalogue">
+      {!isSuperAdmin && !selectedMovie && <Spotlight movies={movies} details={showDetails} />}
+      {isSuperAdmin && <div className="catalogue-heading">
         <div>
           <p className="eyebrow">{isSuperAdmin ? 'CATALOGUE ADMINISTRATION' : 'NOW IN THE CATALOGUE'}</p>
           <h2 id="catalogue-heading">{isSuperAdmin ? 'Manage movies' : 'Explore movies'}</h2>
@@ -283,7 +292,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
             Add movie
           </button>
         )}
-      </div>
+      </div>}
 
       {(error || notice) && (
         <div className={error ? 'message message-error' : 'message message-success'} role="status" aria-live="polite">
@@ -291,7 +300,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
         </div>
       )}
 
-      {isSuperAdmin && !selectedMovie && (editingId !== null || movieForm.title === '') && (
+      {isSuperAdmin && !selectedMovie && editing && (
         <article className="panel movie-editor">
           <div className="panel-heading">
             <div>
@@ -342,8 +351,8 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
               <button type="submit" className="button button-primary" disabled={busy}>
                 {busy ? 'Saving…' : editingId === null ? 'Create movie' : 'Save changes'}
               </button>
-              {editingId !== null && (
-                <button type="button" className="button button-quiet" onClick={() => { setEditingId(null); setMovieForm(EMPTY_MOVIE_FORM); if (posterInput.current) posterInput.current.value = '' }}>
+              {editing && (
+                <button type="button" className="button button-quiet" onClick={() => { setEditing(false); setEditingId(null); setMovieForm(EMPTY_MOVIE_FORM); if (posterInput.current) posterInput.current.value = '' }}>
                   Cancel edit
                 </button>
               )}
@@ -352,10 +361,11 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
         </article>
       )}
 
+      {!selectedMovie && <h2 id="collection">Movie collection</h2>}
       {!selectedMovie && <form className="movie-filters" onSubmit={applyFilters}>
         <div className="movie-filter-field movie-search-field">
           <label htmlFor="movieSearch">Search title</label>
-          <input id="movieSearch" type="search" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} placeholder="e.g. The Journey" />
+          <input id="movieSearch" type="search" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} placeholder="Search movies…" />
         </div>
         <div className="movie-filter-field">
           <label htmlFor="genreFilter">Genre</label>
@@ -402,12 +412,13 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
               <button type="button" className="button button-quiet" onClick={() => setSelectedMovie(null)}>Back to catalogue</button>
             </div>
           </div>
+          <a className="action" href={showLink(selectedMovie.title)}>Find showtimes</a>
           <MovieReviews key={selectedMovie.movieId} movie={selectedMovie.movieId} customer={account?.role === 'CUSTOMER'} />
           <div className="movie-detail-layout">
-            {selectedMovie.posterAvailable && (
+            {artwork(selectedMovie, isSuperAdmin) && (
               <img
                 className="movie-detail-poster"
-                src={posterPath(selectedMovie, isSuperAdmin)}
+                src={artwork(selectedMovie, isSuperAdmin)}
                 alt={`Poster for ${selectedMovie.title}`}
               />
             )}
@@ -457,23 +468,24 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
             <div className="movie-grid">
               {movies.map((movie) => (
                 <article className="movie-card" key={movie.movieId}>
-                  {movie.posterAvailable && (
-                    <img
+                  <button className="cover" type="button" aria-label={'Details for ' + movie.title} onClick={() => showDetails(movie.movieId)}>
+                    {artwork(movie, isSuperAdmin) ? <img
                       className="movie-card-poster"
-                      src={posterPath(movie, isSuperAdmin)}
+                      src={artwork(movie, isSuperAdmin)}
                       alt={`Poster for ${movie.title}`}
                       loading="lazy"
-                    />
-                  )}
+                    /> : <span>{movie.title}</span>}
+                  </button>
                   <div className="movie-card-content">
                     <div className="movie-card-title">
                       <h4>{movie.title}</h4>
                       {isSuperAdmin && <span className={`movie-status ${movie.status === 'ACTIVE' ? 'status-active' : 'status-inactive'}`}>{formatStatus(movie.status)}</span>}
                     </div>
-                    <p className="movie-card-meta">{movie.genre || 'Genre not set'} · {movie.language || 'Language not set'} · {formatDuration(movie.durationMin)}</p>
-                    <p className="movie-card-description">{movie.description || 'No description has been added.'}</p>
+                    <p className="movie-card-meta">{movie.genre || 'Genre not set'} · {formatDuration(movie.durationMin)}</p>
+
                     <div className="movie-card-actions">
-                      <button type="button" className="button button-quiet" onClick={() => showDetails(movie.movieId)} disabled={busy}>View details</button>
+                      <button type="button" className="button button-quiet" onClick={() => showDetails(movie.movieId)} disabled={busy}>Details</button>
+                      {!isSuperAdmin && <a href={showLink(movie.title)}>Showtimes →</a>}
                       {isSuperAdmin && (
                         <>
                           <button type="button" className="button button-quiet" onClick={() => startEdit(movie)}>Edit</button>
@@ -495,18 +507,8 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
           )}
         </>
       )}
-      <p className="movie-schedule-note">
-        Screening times and branch availability are managed separately and are not part of this catalogue.
-      </p>
     </section>
   )
-}
-
-function posterPath(movie: Movie, isSuperAdmin: boolean) {
-  const base = isSuperAdmin && movie.status === 'INACTIVE'
-    ? `/api/v1/admin/movies/${movie.movieId}/poster`
-    : `/api/v1/movies/${movie.movieId}/poster`
-  return base
 }
 
 function formatDuration(minutes: number) {
