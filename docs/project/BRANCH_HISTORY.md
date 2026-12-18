@@ -15,10 +15,11 @@ It records branch purpose, commits, pull requests and integration status.
 | feat/M02-movie-catalogue | M02 - Movie Catalogue Foundation | e938f4e | #5 | c40a61f | Merged |
 | feat/M03-cinema-management | M03 - Cinema Management and Scheduling | dbdfed1 | #6 | c59f4f6 | Merged |
 | feat/M04-seat-selection-and-holds | M04 - Seat Selection and Holds | a12834f | #7 | 1b0041c | Merged |
+| feature/seat-holds | M05 - 10-minute seat holds, atomic replacement and show-start expiry | 6c76d03 | #20 | — | In progress |
 | feat/M05-booking-and-simulated-payment | M05 - Booking and Simulated Payment Checkout | d6d58bf | #16 | 81fd852 | Merged |
 | feat/M06-M07-booking-history-tickets-admission | M06-M07 - Booking History, QR/PDF Tickets and Admission | d8b0cd2 | #17 | 24ab224 | Merged |
 | feat/M08-M11-booking-changes-support-reviews | M08-M11 - Booking Changes, City Transfer, Support and Reviews | 7df263e | #18 | 3b71f6d | Merged |
-| feat/M12-M13-analytics-maintenance-recovery | M12-M13 - Operations, Analytics, Maintenance and Recovery | - | - | - | In progress |
+| feat/M12-M13-analytics-maintenance-recovery | M12-M13 - Operations, Analytics, Maintenance and Recovery | e0e965f | #19 | 67bd956 | Merged |
 
 ## Completed Branch Records
 
@@ -160,8 +161,11 @@ It records branch purpose, commits, pull requests and integration status.
 - Base: main at 3b71f6d1594642c380f3fdf05dffcc879372b3b7
 - Scope: M12 operations/analytics/audit/maintenance controls and M13 daily/pre-migration backups, integrity checks, isolated recovery and retention.
 - Requirements: FR-07.05–06, FR-08.04–06 and FR-09.01–05.
-- Status: In progress. No implementation commit or pull request yet.
-- Note: this branch was present at the same commit as main when work resumed; implementation starts from the verified main baseline.
+- Pull Request: [#19](https://github.com/dev-javedali/BookTix-Application/pull/19)
+- Feature head: e0e965f79301312fbf2a46422c8e6233c1696e09
+- Merge commit: 67bd956d9760e98e9f0526ef609ad3c7b6f74b7e
+- Status: Successfully merged into main on 2026-12-18.
+- Scope: operations analytics, audit history, maintenance controls, encrypted backups, integrity verification, isolated restore testing and retention.
 
 ## Branch Management Policy
 
@@ -172,3 +176,13 @@ It records branch purpose, commits, pull requests and integration status.
 5. Record every completed branch and its merge details here.
 6. Delete completed feature branches only after their history is recorded.
 7. Preserve commits and pull request records.
+
+
+### M05 — Seat Hold replacement and deadline enforcement
+
+- Branch: `feature/seat-holds`
+- Pull Request: [#20](https://github.com/dev-javedali/BookTix-Application/pull/20)
+- Scope: 600-second hold deadline, expiry capped at show start, atomic seat replacement without resetting the deadline, inactive-seat protection, customer ownership and countdown UI.
+- Integration: synchronized with the current `main` baseline while preserving M06–M13 implementation and tests.
+- Previous verified revision: `ae6f69996b4179aaa4db7a8ec8154b15fa3f4a81`; CI Run #173 passed (76 backend tests, frontend lint and production build).
+- Status: conflict-resolution merge commit prepared; integrated CI and independent QA retest required before merge approval.
