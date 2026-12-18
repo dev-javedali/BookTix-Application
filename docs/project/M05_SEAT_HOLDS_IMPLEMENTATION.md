@@ -18,9 +18,9 @@
 - Backend now uses a 10-minute constant and computes the effective expiry from PostgreSQL time, capped by screening start.
 - Added owner-scoped `PUT /api/v1/holds/{holdId}` replacement. It validates the complete new set before changing inventory and retains the same hold ID and expiry.
 - Expiry cleanup releases active lines and seats at hold expiry or screening start.
-- Public inventory, create and replacement paths exclude inactive seats.
+- Public inventory keeps inactive seats visible with a `BLOCKED` state so customers can understand seat availability; create and replacement reject inactive seats.
 - Customer seat picker now supports replacing a hold, retaining the deadline and showing a countdown based on the server expiry.
-- Added regression tests for 10-minute expiry, replacement success, replacement conflict rollback, early show-start cutoff, show-start release, inactive seats and HTTP replacement.
+- Added regression tests for 10-minute expiry, replacement success, replacement conflict rollback, early show-start cutoff, show-start release, blocked-seat visibility and hold rejection, and HTTP replacement.
 
 ## Baseline findings before M05
 The existing `SeatHoldService` uses `HOLD_MINUTES = 8`, computes expiry from the application clock, does not cap expiry at show start, and exposes no replacement operation. Existing M04 integration tests assert an eight-minute deadline. These gaps are the reason for M05 and are being corrected on the feature branch.
