@@ -3,7 +3,6 @@ package com.booktix.admin;
 import com.booktix.identity.ApiResponse;
 import com.booktix.security.AccountPrincipal;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +24,7 @@ public class OperationsController {
         this.operations = operations;
     }
 
-    record MaintenanceChange(boolean enabled, @Size(max=500) String message) {}
+    public record MaintenanceChange(boolean enabled, @Size(max=500) String message) {}
 
     @GetMapping("/dashboard")
     public ApiResponse<Map<String, Object>> dashboard(
