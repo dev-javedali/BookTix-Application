@@ -814,4 +814,153 @@ class CinemaIntegrationTests {
         assertThrows(ResponseStatusException.class, () -> checkout.pay(buyer, hold.holdId(), "blocked", approve()));
         assertEquals(0, db.queryForObject("SELECT count(*) FROM booking WHERE hold_id=?", Integer.class, hold.holdId()));
     }
+
+    @Autowired TicketService tickets;
+
+    private String buyTicket(long buyer, long showId) {
+        var hold = holds.create(buyer, showId, List.of(seat));
+        checkout.pay(buyer, hold.holdId(), "ticket", approve());
+        var pass = tickets.history(buyer, 0).getFirst();
+        assertEquals("VALID", pass.status());
+        assertEquals("SUCCESS", pass.payment());
+        return tickets.reference(pass.seatId());
+    }
+
+    private String decode(java.awt.image.BufferedImage image) throws Exception {
+        int w = image.getWidth(), h = image.getHeight();
+        var pixels = new com.google.zxing.RGBLuminanceSource(w,h,image.getRGB(0,0,w,h,null,0,w));
+        var bitmap = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(pixels));
+        return new com.google.zxing.qrcode.QRCodeReader().decode(bitmap).getText();
+    }
+
+    @Test
+    void onlyOwnerCanRetrieveMatchingQrAndPdfIncludingAfterUse() throws Exception {
+        var buyer = customerPrincipal();
+        var otherBuyer = customerPrincipal();
+        long showId = checkoutShow();
+        String code = buyTicket(buyer.accountId(), showId);
+        var pass = tickets.history(buyer.accountId(), 0).getFirst();
+        String root = "/api/v1/account/bookings";
+        String path = root + "/seats/" + pass.seatId();
+        mvc.perform(get(root).with(user(buyer)).session(session(buyer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].seat").value("A1"))
+                .andExpect(jsonPath("$.data[0].payment").value("SUCCESS"));
+        mvc.perform(get(root).with(user(otherBuyer)).session(session(otherBuyer)))
+                .andExpect(jsonPath("$.data").isEmpty());
+        for (String type : List.of("/qr","/pdf")) {
+            mvc.perform(get(path + type).with(user(otherBuyer)).session(session(otherBuyer)))
+                    .andExpect(status().isNotFound());
+        }
+        byte[] png = mvc.perform(get(path + "/qr").with(user(buyer)).session(session(buyer)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertEquals(code, decode(javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png))));
+        assertTrue(tickets.admit(staff.accountId(), showId, code).accepted());
+        byte[] pdf = mvc.perform(get(path + "/pdf").with(user(buyer)).session(session(buyer)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf)) {
+            assertEquals(code, decode(new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(0, 2.5f)));
+        }
+        assertEquals("USED", tickets.open(buyer.accountId(), pass.seatId()).status());
+        assertEquals("ALREADY_USED", tickets.admit(staff.accountId(), showId, code).result());
+    }
+
+    @Test
+    void scannerRequiresAssignmentCsrfAndMatchingScreening() throws Exception {
+        long showId = checkoutShow();
+        String code = buyTicket(customer(), showId);
+        var outsider = admin("BRANCH_ADMIN");
+        var url = "/api/v1/admin/admission/" + showId;
+        var body = "{\"code\":\"" + code + "\"}";
+        mvc.perform(post(url).with(user(staff)).session(session(staff)).contentType("application/json")
+                .content(body)).andExpect(status().isForbidden());
+        mvc.perform(post(url).with(user(outsider)).session(session(outsider)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        assertEquals("UNKNOWN", tickets.admit(staff.accountId(), showId, "bad").result());
+        long otherShow = db.queryForObject("""
+                INSERT INTO screening(movie_id,screen_id,starts_at,ends_at,price)
+                VALUES (?,?,?,?,100) RETURNING screening_id
+                """, Long.class, movie,screen,start.plusDays(1),start.plusDays(1).plusHours(2));
+        assertEquals("WRONG_SCREENING", tickets.admit(staff.accountId(), otherShow, code).result());
+        mvc.perform(post(url).with(user(staff)).session(session(staff)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accepted").value(true));
+    }
+
+    @Test
+    void staleCopiesCannotAdmitCancelledOrSupersededTickets() {
+        long showId = checkoutShow(), buyer = customer();
+        String code = buyTicket(buyer, showId);
+        db.update("UPDATE ticket SET status='SUPERSEDED' WHERE owner_id=?", buyer);
+        assertFalse(tickets.admit(staff.accountId(), showId, code).accepted());
+        db.update("UPDATE ticket SET status='VALID' WHERE owner_id=?", buyer);
+        db.update("UPDATE booking SET status='CANCELLED' WHERE customer_id=?", buyer);
+        assertFalse(tickets.admit(staff.accountId(), showId, code).accepted());
+        assertNull(db.queryForObject("SELECT used_at FROM ticket WHERE owner_id=?", OffsetDateTime.class, buyer));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void twoScannersCanAdmitOnlyOnce() throws Exception {
+        long showId = checkoutShow();
+        String code = buyTicket(customer(), showId);
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<String> scan = () -> {
+                gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return tickets.admit(staff.accountId(), showId, code).result();
+            };
+            var a = pool.submit(scan);
+            var b = pool.submit(scan);
+            assertEquals(java.util.Set.of("ACCEPTED","ALREADY_USED"), java.util.Set.of(
+                    a.get(10,java.util.concurrent.TimeUnit.SECONDS), b.get(10,java.util.concurrent.TimeUnit.SECONDS)));
+        }
+    }
+
+    @Test
+    void confirmedLegacyBookingReopensWithoutReplacingTheTicket() {
+        long buyer = customer(), showId = checkoutShow();
+        String code = buyTicket(buyer, showId);
+        var pass = tickets.history(buyer, 0).getFirst();
+        db.update("DELETE FROM ticket WHERE owner_id=?", buyer);
+        assertEquals("READY", tickets.history(buyer, 0).getFirst().status());
+        assertEquals(pass, tickets.open(buyer, pass.seatId()));
+        assertEquals(pass, tickets.open(buyer, pass.seatId()));
+        assertTrue(tickets.admit(staff.accountId(), showId, code).accepted());
+    }
+
+    @Test
+    void revokedPaymentAndEndedScreeningDoNotConsumeTicket() {
+        long buyer = customer(), showId = checkoutShow();
+        String code = buyTicket(buyer, showId);
+        assertTrue(tickets.screenings(staff.accountId(), other).isEmpty());
+        assertEquals(showId, tickets.screenings(staff.accountId(), branch).getFirst().id());
+        long booking = tickets.history(buyer, 0).getFirst().booking();
+        db.update("UPDATE payment SET status='REVERSED' WHERE booking_id=?", booking);
+        assertEquals("UNPAID", tickets.admit(staff.accountId(), showId, code).result());
+        db.update("UPDATE payment SET status='SUCCESS' WHERE booking_id=?", booking);
+        db.update("""
+                UPDATE screening SET starts_at=now()-interval '2 hours', ends_at=now()-interval '1 hour'
+                WHERE screening_id=?
+                """, showId);
+        assertFalse(tickets.admit(staff.accountId(), showId, code).accepted());
+        assertNull(db.queryForObject("SELECT used_at FROM ticket WHERE owner_id=?", OffsetDateTime.class, buyer));
+    }
+
+    @Test
+    void groupCheckoutIssuesIndependentSingleUseTickets() {
+        long second = service.seat(staff, branch, 3, screen, new Seat("A2","STANDARD"));
+        long showId = service.show(staff, branch, 4, screen, null, show(0));
+        service.propose(staff, branch, 5, new Cutoffs(60, 0));
+        service.decide(owner, branch, 6, 1, true);
+        long buyer = customer();
+        var hold = holds.create(buyer, showId, List.of(seat,second));
+        checkout.pay(buyer, hold.holdId(), "group", approve());
+        var passes = tickets.history(buyer, 0);
+        assertEquals(2, passes.size());
+        for (var pass : passes) {
+            String code = tickets.reference(pass.seatId());
+            assertEquals(pass.seat(), tickets.admit(staff.accountId(), showId, code).seat());
+            assertFalse(tickets.admit(staff.accountId(), showId, code).accepted());
+        }
+    }
 }

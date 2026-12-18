@@ -1,0 +1,13 @@
+.ticket-order {
+  border-top: 1px solid #d6dfeb;
+  padding: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.ticket-order summary { cursor: pointer; font-weight: 700; line-height: 1.6; }
+.ticket-seat { background: #f4f7fb; border-radius: 12px; padding: 1rem; margin-top: .6rem; }
+.ticket-line { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.ticket-line strong { margin-right: auto; }
+.ticket-line a { text-decoration: none; }
+.ticket-qr { display: block; width: min(100%, 280px); margin: 1rem auto 0; }
+.scan-ok { color: #116336; font-size: 1.3rem; }
+.scan-notice { color: #962a21; }

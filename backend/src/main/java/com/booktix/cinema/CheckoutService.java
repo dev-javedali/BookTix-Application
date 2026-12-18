@@ -18,8 +18,10 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class CheckoutService {
     private final JdbcTemplate db;
+    private final TicketService tickets;
 
-    public CheckoutService(JdbcTemplate db) {
+    public CheckoutService(JdbcTemplate db, TicketService tickets) {
+        this.tickets = tickets;
         this.db = db;
     }
 
@@ -124,6 +126,7 @@ public class CheckoutService {
                 INSERT INTO outbox(command_id,event_type,payload)
                 VALUES (?,'BOOKING_CONFIRMED',jsonb_build_object('bookingId',?::bigint))
                 """, command.id(), booking);
+        tickets.issue(booking, customer);
         record(command.id(), Long.toString(booking));
         // A late result rolls back every write, including the request key.
         if (db.update("""
