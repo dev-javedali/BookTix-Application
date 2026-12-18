@@ -197,3 +197,8 @@
 .movie-detail-layout > div:only-child { grid-column: 1/-1; }
 .shell .message { margin-inline: auto; }
 .shell .seat-picker:focus-visible { outline-offset: -3px; }
+.catalogue-heading { flex-wrap: wrap; }
+.catalogue-heading > div { min-width: 0; flex: 1 1 24rem; }
+@media(max-width:560px) {
+  .catalogue-heading > div { flex: auto; }
+}
