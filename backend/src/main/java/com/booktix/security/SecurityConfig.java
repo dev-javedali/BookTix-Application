@@ -66,7 +66,8 @@ public class SecurityConfig {
                     "/api/v1/auth/register",
                     "/api/v1/auth/login",
                     "/api/v1/auth/totp/verify",
-                    "/api/v1/auth/recovery/verify"
+                    "/api/v1/auth/recovery/verify",
+                    "/api/v1/service-status"
                 ).permitAll()
                 .requestMatchers("/api/v1/auth/me", "/api/v1/auth/logout").authenticated()
                 .requestMatchers("/api/v1/movies", "/api/v1/movies/**").permitAll()
