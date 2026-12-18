@@ -93,7 +93,8 @@ public class SecurityConfig {
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
             .logout(AbstractHttpConfigurer::disable)
-            .addFilterAfter(activeSessionFilter, SecurityContextHolderFilter.class);
+            .addFilterAfter(activeSessionFilter, SecurityContextHolderFilter.class)
+            .addFilterAfter(maintenanceModeFilter, ActiveSessionFilter.class);
 
         return http.build();
     }
