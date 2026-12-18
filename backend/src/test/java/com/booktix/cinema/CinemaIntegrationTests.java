@@ -963,4 +963,268 @@ class CinemaIntegrationTests {
             assertFalse(tickets.admit(staff.accountId(), showId, code).accepted());
         }
     }
+
+    @Autowired BookingChanges changes;
+    @Autowired AftercareController desk;
+
+    private record Trip(long buyer,long booking,long destination,long newSeat,long id,String code) {}
+
+    private Trip requestTrip(int price) {
+        long buyer=customer(), original=checkoutShow();
+        String code=buyTicket(buyer,original);
+        long booking=tickets.history(buyer,0).getFirst().booking();
+        db.update("""
+                UPDATE screening SET starts_at=now()+interval '30 minutes',ends_at=now()+interval '120 minutes'
+                WHERE screening_id=?
+                """,original);
+        long city2=service.city(owner,new City("City "+UUID.randomUUID()));
+        long site=service.create(owner,new Branch(city2,"South","Street 3",true));
+        var assistant=admin("BRANCH_ADMIN");
+        service.staff(owner,site,0,assistant.accountId(),true);
+        long hall=service.screen(assistant,site,1,null,new Screen("Hall B"));
+        long newSeat=service.seat(assistant,site,2,hall,new Seat("B1","STANDARD"));
+        long destination=service.show(assistant,site,3,hall,null,new Show(movie,start,BigDecimal.valueOf(price)));
+        service.propose(assistant,site,4,new Cutoffs(60,0));
+        service.decide(owner,site,5,1,true);
+        assertFalse(changes.destinations(buyer,booking).isEmpty());
+        assertEquals(true,changes.terms(buyer).getFirst().get("can_transfer"));
+        long id=changes.request(buyer,booking,destination,"Wrong city");
+        assertEquals("PENDING",changes.transfers(buyer,null).getFirst().get("status"));
+        return new Trip(buyer,booking,destination,newSeat,id,code);
+    }
+
+    @Test
+    void cancellationRefundsOnceAndInvalidatesCopies() {
+        long buyer=customer(), showId=checkoutShow();
+        String code=buyTicket(buyer,showId);
+        var terms=changes.terms(buyer).getFirst();
+        assertEquals(true,terms.get("can_cancel"));
+        long booking=(long)terms.get("booking_id");
+        for(int i=0;i<2;i++) changes.cancel(buyer,booking,(long)terms.get("policy_id"));
+        assertEquals("CANCELLED",tickets.history(buyer,0).getFirst().bookingStatus());
+        assertFalse(tickets.admit(staff.accountId(),showId,code).accepted());
+        assertEquals(new BigDecimal("950.50"),db.queryForObject("""
+                SELECT sum(r.amount) FROM refund r JOIN payment p USING(payment_id) WHERE p.booking_id=?
+                """,BigDecimal.class,booking));
+        assertEquals("AVAILABLE",holds.seats(showId).getFirst().get("state"));
+    }
+
+    @Test
+    void showCancellationNotifiesAndAudits() {
+        long buyer=customer(), showId=checkoutShow();
+        buyTicket(buyer,showId);
+        changes.cancelShow(staff,branch,showId,"Projector unavailable");
+        assertEquals("CANCELLED",tickets.history(buyer,0).getFirst().bookingStatus());
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM notification WHERE customer_id=? AND event_type='BOOKING_CANCELLED'",Integer.class,buyer));
+        assertEquals("Projector unavailable",db.queryForObject("SELECT reason FROM audit_event WHERE actor_id=? AND action='CANCEL_SHOW'",String.class,staff.accountId()));
+    }
+
+    @Test
+    void positiveDifferenceChargesOnlyOnceAndReplacementCanBeRefunded() {
+        Trip t=requestTrip(1100);
+        changes.decide(staff,branch,t.id,true,null);
+        long next=changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(1100),true);
+        assertEquals(next,changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(1100),true));
+        assertEquals(new BigDecimal("149.50"),db.queryForObject("SELECT amount FROM payment WHERE booking_id=?",BigDecimal.class,next));
+        assertEquals("TRANSFERRED",db.queryForObject("SELECT status FROM booking WHERE booking_id=?",String.class,t.booking));
+        var terms=changes.terms(t.buyer).stream().filter(row->row.get("booking_id").equals(next)).findFirst().orElseThrow();
+        changes.cancel(t.buyer,next,(long)terms.get("policy_id"));
+        assertEquals(0,db.queryForObject("SELECT booking_balance(?)",BigDecimal.class,next).signum());
+    }
+
+    @Test
+    void cheaperTransferRefundsDifferenceAndOnlyDestinationQrWorks() {
+        Trip t=requestTrip(800);
+        changes.decide(staff,branch,t.id,true,null);
+        long next=changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(800),false);
+        assertEquals(new BigDecimal("150.50"),db.queryForObject("SELECT amount FROM ledger_entry WHERE transfer_id=?",BigDecimal.class,t.id));
+        var pass=tickets.history(t.buyer,0).stream().filter(p->p.booking()==next).findFirst().orElseThrow();
+        assertEquals("VALID",pass.status());
+        long source=db.queryForObject("SELECT screening_id FROM booking WHERE booking_id=?",Long.class,t.booking);
+        assertFalse(tickets.admit(staff.accountId(),source,t.code).accepted());
+        long actor=db.queryForObject("SELECT admin_id FROM admin_assignment x JOIN screen r USING(branch_id) JOIN screening s USING(screen_id) WHERE screening_id=?",Long.class,t.destination);
+        assertTrue(tickets.admit(actor,t.destination,tickets.reference(pass.seatId())).accepted());
+    }
+
+    @Test
+    void equalTransferSkipsAdjustment() {
+        Trip t=requestTrip(800);
+        db.update("UPDATE screening SET price=950.50 WHERE screening_id=?",t.destination);
+        changes.decide(staff,branch,t.id,true,null);
+        changes.complete(t.buyer,t.id,List.of(t.newSeat),new BigDecimal("950.50"),false);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM ledger_entry WHERE transfer_id=?",Integer.class,t.id));
+    }
+
+    @Test
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    void failedOrExpiredMoveDoesNotReserveSeatsOrReplaceOriginal() {
+        Trip t=requestTrip(1200);
+        assertThrows(ResponseStatusException.class,()->changes.cancel(t.buyer,t.booking,1));
+        assertThrows(ResponseStatusException.class,()->changes.decide(staff,other,t.id,true,null));
+        assertThrows(ResponseStatusException.class,()->changes.decide(staff,branch,t.id,false," "));
+        changes.decide(staff,branch,t.id,true,null);
+        assertThrows(ResponseStatusException.class,()->changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(1200),false));
+        assertEquals("AVAILABLE",holds.seats(t.destination).getFirst().get("state"));
+        db.update("UPDATE city_transfer SET deadline=now() WHERE transfer_id=?",t.id);
+        assertThrows(ResponseStatusException.class,()->changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(1200),true));
+        assertEquals("VALID",tickets.history(t.buyer,0).getFirst().status());
+    }
+
+    @Test
+    void admissionDuringReviewPreventsReplacement() {
+        Trip t=requestTrip(800);
+        long source=db.queryForObject("SELECT screening_id FROM booking WHERE booking_id=?",Long.class,t.booking);
+        assertTrue(tickets.admit(staff.accountId(),source,t.code).accepted());
+        assertThrows(ResponseStatusException.class,()->changes.decide(staff,branch,t.id,true,null));
+    }
+
+    @Test
+    void supportIsScopedAndRepliesReachOwner() throws Exception {
+        var buyer=customerPrincipal();
+        buyTicket(buyer.accountId(),checkoutShow());
+        long booking=tickets.history(buyer.accountId(),0).getFirst().booking();
+        var question=new AftercareController.Question(branch,booking,"Ticket","Please help");
+        long id=(long)desk.support(buyer,question).data();
+        desk.respond(staff,branch,id,new AftercareController.Reply("More details?","DETAILS_REQUESTED"));
+        desk.reply(buyer,id,new AftercareController.Reply("Found it",null));
+        desk.respond(staff,branch,id,new AftercareController.Reply("Thanks","RESOLVED"));
+        mvc.perform(get("/api/v1/account/activity").with(user(buyer)).session(session(buyer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.threads.length()").value(4))
+                .andExpect(jsonPath("$.data.notices[0].event_type").value("SUPPORT_REPLY"));
+        assertThrows(ResponseStatusException.class,()->desk.support(customerPrincipal(),question));
+        assertThrows(ResponseStatusException.class,()->desk.branch(staff,other));
+    }
+
+    @Test
+    void verifiedReviewCanBeReportedHiddenAndRestored() throws Exception {
+        var buyer=customerPrincipal();
+        long showId=checkoutShow();
+        String code=buyTicket(buyer.accountId(),showId);
+        long booking=tickets.history(buyer.accountId(),0).getFirst().booking();
+        assertTrue(tickets.admit(staff.accountId(),showId,code).accepted());
+        var review=new AftercareController.Review(4,"Nice");
+        long id=(long)desk.review(buyer,booking,review).data();
+        desk.report(customerPrincipal(),id,new AftercareController.Reason("Spoiler"));
+        desk.moderate(owner,id,new AftercareController.Moderation(true,"Contains spoiler"));
+        mvc.perform(get("/api/v1/movies/"+movie+"/reviews")).andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        desk.moderate(owner,id,new AftercareController.Moderation(false,"Reviewed"));
+        mvc.perform(get("/api/v1/movies/"+movie+"/reviews")).andExpect(jsonPath("$.data[0].rating").value(4));
+        assertNotNull(desk.moderation(owner).data());
+        assertThrows(ResponseStatusException.class,()->desk.review(buyer,booking,review));
+    }
+
+    @Autowired TransferExpiry expiry;
+
+    @Test
+    void expiredApprovalsCreateOnlyOneNotice() {
+        Trip t=requestTrip(800);
+        changes.decide(staff,branch,t.id,true,null);
+        db.update("UPDATE city_transfer SET deadline=now() WHERE transfer_id=?",t.id);
+        expiry.expire();
+        expiry.expire();
+        assertEquals(1,db.queryForObject("""
+                SELECT count(*) FROM notification WHERE customer_id=? AND event_type='TRANSFER_EXPIRED'
+                """,Integer.class,t.buyer));
+        assertEquals("VALID",tickets.history(t.buyer,0).getFirst().status());
+    }
+
+    @Test
+    void transferRejectionKeepsSourceAndRecordsReason() {
+        Trip t=requestTrip(800);
+        changes.decide(staff,branch,t.id,false,"No late transfers");
+        assertEquals("No late transfers",changes.transfers(t.buyer,null).getFirst().get("rejection_reason"));
+        assertEquals("VALID",tickets.history(t.buyer,0).getFirst().status());
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM ledger_entry WHERE transfer_id=?",Integer.class,t.id));
+    }
+
+    @Test
+    void unfamiliarBrowserAlertsOnlyTheCustomer() {
+        var buyer=customerPrincipal();
+        session(buyer);
+        var newBrowser=new MockHttpServletRequest();
+        newBrowser.addHeader("User-Agent","New browser");
+        sessions.create(buyer.accountId(),newBrowser,new MockHttpSession());
+        sessions.create(buyer.accountId(),newBrowser,new MockHttpSession());
+        assertEquals(1,db.queryForObject("""
+                SELECT count(*) FROM notification WHERE customer_id=? AND event_type='UNFAMILIAR_LOGIN'
+                """,Integer.class,buyer.accountId()));
+    }
+
+    @Test
+    void customerAndModerationHttpBoundaries() throws Exception {
+        var buyer=customerPrincipal();
+        var stranger=customerPrincipal();
+        buyTicket(buyer.accountId(),checkoutShow());
+        var terms=changes.terms(buyer.accountId()).getFirst();
+        String path="/api/v1/account/bookings/"+terms.get("booking_id");
+        String body="{\"policy\":"+terms.get("policy_id")+"}";
+        mvc.perform(post(path+"/cancel").with(user(buyer)).session(session(buyer))
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post(path+"/cancel").with(user(stranger)).session(session(stranger)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/admin/moderation").with(user(staff)).session(session(staff)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path+"/reviews").with(user(buyer)).session(session(buyer)).with(csrf())
+                .contentType("application/json").content("{\"rating\":5}")).andExpect(status().isConflict());
+    }
+
+    @Test
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    void simultaneousConfirmationsSettleOnce() throws Exception {
+        Trip t=requestTrip(1000);
+        changes.decide(staff,branch,t.id,true,null);
+        var gate=new java.util.concurrent.CyclicBarrier(2);
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> confirm=()-> {
+                gate.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                return changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(1000),true);
+            };
+            var a=pool.submit(confirm);
+            var b=pool.submit(confirm);
+            assertEquals(a.get(10,java.util.concurrent.TimeUnit.SECONDS),b.get(10,java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM ledger_entry WHERE transfer_id=?",Integer.class,t.id));
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM booking WHERE root_booking_id=?",Integer.class,t.booking));
+    }
+
+    @Test
+    void unavailableDestinationPreservesOriginal() {
+        Trip t=requestTrip(800);
+        changes.decide(staff,branch,t.id,true,null);
+        holds.create(customer(),t.destination,List.of(t.newSeat));
+        assertThrows(ResponseStatusException.class,()->changes.complete(t.buyer,t.id,List.of(t.newSeat),BigDecimal.valueOf(800),true));
+        assertEquals("VALID",tickets.history(t.buyer,0).getFirst().status());
+    }
+
+    @Test
+    void changedPolicyRequiresNewCustomerConfirmation() {
+        long buyer=customer(), showId=checkoutShow();
+        buyTicket(buyer,showId);
+        var terms=changes.terms(buyer).getFirst();
+        service.propose(staff,branch,6,new Cutoffs(120,0));
+        service.decide(owner,branch,7,2,true);
+        assertThrows(ResponseStatusException.class,()->changes.cancel(buyer,(long)terms.get("booking_id"),(long)terms.get("policy_id")));
+        assertEquals("VALID",tickets.history(buyer,0).getFirst().status());
+    }
+
+    @Test
+    void freeBookingCancellationCreatesNoRefund() {
+        long buyer=customer(), showId=checkoutShow();
+        db.update("UPDATE screening SET price=0 WHERE screening_id=?",showId);
+        var hold=holds.create(buyer,showId,List.of(seat));
+        var result=checkout.pay(buyer,hold.holdId(),"free",approve());
+        changes.cancel(buyer,result.bookingId(),(long)changes.terms(buyer).getFirst().get("policy_id"));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM ledger_entry WHERE booking_id=?",Integer.class,result.bookingId()));
+        assertEquals("CANCELLED",tickets.history(buyer,0).getFirst().status());
+    }
+
+    @Test
+    void invitationDeliveryFailureIsLoggedWithoutSendingCredentials() {
+        var delivery=new InvitationDelivery(db,json,"http://example.invalid","test","test@example.invalid");
+        delivery.deliver(new InvitationDelivery.Invitation(owner.accountId(),staff.accountId(),"test@example.invalid","test"));
+        assertEquals("FAILED",db.queryForObject("""
+                SELECT outcome FROM audit_event WHERE actor_id=? AND action='INVITATION_EMAIL'
+                """,String.class,owner.accountId()));
+        assertEquals("ACTIVE",db.queryForObject("SELECT status FROM admin WHERE account_id=?",String.class,staff.accountId()));
+    }
 }
