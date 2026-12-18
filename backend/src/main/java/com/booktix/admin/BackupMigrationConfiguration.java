@@ -62,7 +62,8 @@ public class BackupMigrationConfiguration implements Callback {
 
     @Override
     public void handle(Event event, Context context) {
-        try (Connection connection = context.getConnection()) {
+        Connection connection = context.getConnection();
+        try {
             boolean backupTableExists;
             try (var statement = connection.createStatement();
                  ResultSet rs = statement.executeQuery("SELECT to_regclass('public.backup') IS NOT NULL")) {
@@ -140,7 +141,7 @@ public class BackupMigrationConfiguration implements Callback {
                     update.setLong(1, backupId);
                     update.executeUpdate();
                 }
-                throw failure;
+                throw new IllegalStateException("Pre-migration backup failed.", failure);
             }
         } catch (Exception failure) {
             throw new IllegalStateException("Verified pre-migration backup failed; database migration was stopped.", failure);
