@@ -41,22 +41,24 @@ export function OperationsDesk({ role }: { role: Role }) {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
 
-  const refresh = useCallback(async () => {
-    setStatus('')
-    try {
-      if (role === 'SUPER_ADMIN') {
-        const [data, events] = await Promise.all([
-          apiRequest<Dashboard>('/api/v1/admin/operations/dashboard'),
-          apiRequest<Audit[]>('/api/v1/admin/operations/audit?limit=100'),
-        ])
-        setDashboard(data)
-        setAudit(events)
-        setMessage(data.service.maintenance.message)
-      }
-    } catch (e) { setStatus(error(e)) }
+  const refresh = useCallback((signal?: AbortSignal) => {
+    if (role !== 'SUPER_ADMIN') return
+    return Promise.all([
+      apiRequest<Dashboard>('/api/v1/admin/operations/dashboard'),
+      apiRequest<Audit[]>('/api/v1/admin/operations/audit?limit=100'),
+    ]).then(([data, events]) => {
+      if (signal?.aborted) return
+      setDashboard(data)
+      setAudit(events)
+      setMessage(data.service.maintenance.message)
+    }).catch(e => { if (!signal?.aborted) setStatus(error(e)) })
   }, [role])
 
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(controller.signal)
+    return () => controller.abort()
+  }, [refresh])
 
   async function loadBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

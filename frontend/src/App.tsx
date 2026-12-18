@@ -13,12 +13,23 @@ import { CinemaDesk, Invitation, Showtimes } from './Cinema'
 import { OperationsDesk, ServiceNotice } from './Operations'
 
 type AuthMode = 'customer' | 'admin'
-type AppSection = 'catalogue' | 'account'
+const sections = ['catalogue', 'showtimes', 'about', 'contact', 'account'] as const
+const currentPage = (hash: string) => sections.find(page => page === hash.slice(1).split('?')[0]) ?? 'catalogue'
 
 function App() {
   const [historyVersion, setHistoryVersion] = useState(0)
   const [account, setAccount] = useState<AccountProfile | null>(null)
-  const [activeSection, setActiveSection] = useState<AppSection>('catalogue')
+  const [route, setRoute] = useState(location.hash)
+  const activeSection = currentPage(route)
+  const movieTitle = new URLSearchParams(route.split('?')[1]).get('title') ?? ''
+  useEffect(() => {
+    function navigate() {
+      setRoute(location.hash)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
   const [loadingSession, setLoadingSession] = useState(true)
   const [busy, setBusy] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode>('customer')
@@ -271,28 +282,15 @@ function App() {
   return (
     <main className="shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="BookTix home">
-          <span className="brand-mark">B</span>
-          <span>BookTix</span>
-        </a>
+        <a className="brand" href="#catalogue" aria-label="BookTix home"><img src="/booktix.webp" alt="BookTix" /></a>
         <nav className="topbar-nav" aria-label="Main navigation">
-          <button
-            type="button"
-            className={activeSection === 'catalogue' ? 'nav-button active' : 'nav-button'}
-            aria-pressed={activeSection === 'catalogue'}
-            onClick={() => setActiveSection('catalogue')}
-          >
-            Movies
-          </button>
-          <button
-            type="button"
-            className={activeSection === 'account' ? 'nav-button active' : 'nav-button'}
-            aria-pressed={activeSection === 'account'}
-            onClick={() => setActiveSection('account')}
-          >
-            Account
-          </button>
+          {sections.slice(0, 4).map((page, index) => (
+            <a key={page} href={'#' + page} aria-current={activeSection === page ? 'page' : undefined}>
+              {['Movies', 'Showtimes', 'About', 'Contact us'][index]}
+            </a>
+          ))}
         </nav>
+        <a className="action" href="#account">{account ? 'Account' : 'Sign in'}</a>
         {account && (
           <div className="topbar-account">
             <span className="role-tag">{formatRole(account.role)}</span>
@@ -305,23 +303,28 @@ function App() {
 
       <ServiceNotice />
       <div className="content">
-        <div className="intro">
-          <p className="eyebrow">{activeSection === 'catalogue' ? 'BOOKTIX MOVIE CATALOGUE' : 'YOUR ACCOUNT, YOUR TICKETS'}</p>
-          <h1>
-            {activeSection === 'catalogue'
-              ? 'Find your next movie.'
-              : account
-                ? `Welcome${account.fullName ? `, ${account.fullName}` : ''}`
-                : 'A better night starts here.'}
-          </h1>
-          <p className="lead">
-            {activeSection === 'catalogue'
-              ? 'Browse movie details, search by title, and filter by genre or language.'
-              : account
-                ? 'Manage your BookTix profile and keep your account secure.'
-                : 'Sign in to manage your cinema plans, or create an account to get started.'}
-          </p>
-        </div>
+        {activeSection === 'account' && <div className="intro">
+          <p className="eyebrow">YOUR BOOKTIX ACCOUNT</p>
+          <h1>{account ? 'Welcome, ' + (account.fullName || account.email) : 'Your tickets in one place'}</h1>
+        </div>}
+
+        {activeSection === 'about' && <section className="info">
+          <p className="eyebrow">ABOUT BOOKTIX</p>
+          <h1>Plan your cinema visit</h1>
+          <p>BookTix brings movie listings, branch schedules and digital tickets together. Find a screening by city and date. All showtimes use Pakistan time and prices are in PKR.</p>
+          <h2>From seat to screen</h2>
+          <p>Sign in, select up to 12 seats and confirm the branch before your hold expires. Checkout uses simulated payments. Your QR tickets and downloadable PDFs appear under Account.</p>
+          <a className="action" href="#showtimes">Find a show</a>
+        </section>}
+        {activeSection === 'contact' && <section className="info">
+          <p className="eyebrow">CUSTOMER SUPPORT</p>
+          <h1>Contact us</h1>
+          <p>For ticket, cancellation or transfer questions, contact the branch handling your booking. Choose the branch and include your booking number if you have one. Replies appear in your support threads.</p>
+          {account?.role === 'CUSTOMER'
+            ? <CustomerDesk updated={() => setHistoryVersion(v => v + 1)} />
+            : <><p>Open Bookings &amp; support in your customer account, then select Contact branch support.</p>
+              <a className="action" href="#account">{account ? 'Manage account' : 'Sign in for support'}</a></>}
+        </section>}
 
         {(error || notice) && (
           <div className={error ? 'message message-error' : 'message message-success'} role="status" aria-live="polite">
@@ -329,7 +332,7 @@ function App() {
           </div>
         )}
 
-        {activeSection === 'catalogue' && <Showtimes account={account} />}
+        {activeSection === 'showtimes' && <Showtimes key={route} initialTitle={movieTitle} account={account} />}
         {activeSection === 'catalogue' && <MovieCatalogue account={account} />}
 
         {activeSection === 'account' && !account && (
@@ -575,7 +578,7 @@ function App() {
       </div>
       <footer className="footer">
         <span>BookTix</span>
-        <span>Secure cinema booking, made simple.</span>
+        <a href="#about">About</a><a href="#contact">Contact us</a>
       </footer>
     </main>
   )

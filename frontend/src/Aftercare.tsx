@@ -89,7 +89,7 @@ function Selection({ move, post }: { move: Transfer; post: Post }) {
   const [seats, setSeats] = useState<{ seat_id: number; label: string; state: string }[]>([])
   const [picked, setPicked] = useState<number[]>([])
   const [status, setStatus] = useState('Loading seats…')
-  const [now, setNow] = useState(Date.now())
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     apiRequest<typeof seats>('/api/v1/showtimes/' + move.destination_screening_id + '/seats')
