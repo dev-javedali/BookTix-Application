@@ -101,7 +101,7 @@ class DatabaseFoundationIntegrationTests {
               AND contype = 'f'
               AND conrelid <> 'public.flyway_schema_history'::regclass
             """, Integer.class));
-        assertEquals(172, jdbcTemplate.queryForObject("""
+        assertEquals(178, jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM pg_constraint
             WHERE connamespace = 'public'::regnamespace
