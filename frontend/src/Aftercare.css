@@ -1,0 +1,14 @@
+.care { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.care fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.care details, details.care { padding: .8rem 0; border-top: 1px solid #d9e3de; }
+.care summary { cursor: pointer; font-weight: 650; }
+.care form, .care label { display: grid; gap: .55rem; min-width: 0; }
+.care form { margin: .85rem 0; max-width: 40rem; }
+.care :is(input,textarea,select) { min-width: 0; width: 100%; font: inherit; color: #1d3026; background: white; border: 1px solid #bbc9c1; padding: .65rem; border-radius: 8px; }
+.care button { cursor: pointer; font: inherit; font-weight: 600; color: white; background: #175940; border: 0; border-radius: 9px; padding: .65rem .9rem; justify-self: start; margin: .25rem .25rem .25rem 0; }
+.care button:disabled { opacity: .48; cursor: default; }
+.desk-item { background: #f2f7f4; border-radius: 12px; padding: 1rem; margin: .75rem 0; }
+.desk-item p { white-space: pre-wrap; margin: .5rem 0; }
+.desk-status:not(:empty) { padding: .7rem; background: #fff4db; color: #543912; border-radius: 8px; }
+.move-seats { display: flex; flex-wrap: wrap; }
+.move-seats button[aria-pressed=false] { background: white; color: #17412d; border: 1px solid #bdcfc4; }

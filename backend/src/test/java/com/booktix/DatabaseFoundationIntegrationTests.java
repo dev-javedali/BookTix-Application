@@ -94,14 +94,14 @@ class DatabaseFoundationIntegrationTests {
 
     @Test
     void databaseHasExpectedConstraintIdentityAndTriggerCounts() {
-        assertEquals(69, jdbcTemplate.queryForObject("""
+        assertEquals(71, jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM pg_constraint
             WHERE connamespace = 'public'::regnamespace
               AND contype = 'f'
               AND conrelid <> 'public.flyway_schema_history'::regclass
             """, Integer.class));
-        assertEquals(169, jdbcTemplate.queryForObject("""
+        assertEquals(172, jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM pg_constraint
             WHERE connamespace = 'public'::regnamespace

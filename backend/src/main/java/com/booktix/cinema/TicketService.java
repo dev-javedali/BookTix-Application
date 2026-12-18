@@ -60,8 +60,7 @@ public class TicketService {
         for (long seat : db.queryForList("""
                 SELECT l.booking_seat_id FROM booking_seat l JOIN booking b USING(booking_id)
                 WHERE b.booking_id=? AND b.customer_id=? AND b.status='CONFIRMED' AND l.status='ACTIVE'
-                AND (b.total=0 OR (SELECT p.status='SUCCESS' AND p.amount=b.total
-                    FROM payment p WHERE p.booking_id=b.booking_id ORDER BY payment_id DESC LIMIT 1))
+                AND b.total=booking_balance(b.booking_id)
                 AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.booking_seat_id=l.booking_seat_id)
                 ORDER BY l.booking_seat_id
                 """, Long.class, booking, customer)) {
@@ -74,11 +73,11 @@ public class TicketService {
 
     private static final String HISTORY = """
             SELECT b.booking_id,l.booking_seat_id,m.title,c.name,h.name,r.name,s.starts_at,a.label,b.total,
-                CASE WHEN b.total=0 THEN 'FREE' ELSE coalesce(p.status,'NONE') END,b.status,
+                CASE WHEN b.total=0 THEN 'FREE' WHEN b.root_booking_id IS NOT NULL AND booking_balance(b.booking_id)=b.total THEN 'SETTLED' ELSE coalesce(p.status,'NONE') END,b.status,
                 CASE WHEN l.status<>'ACTIVE' THEN l.status
                      WHEN b.status<>'CONFIRMED' THEN b.status
                      WHEN s.status NOT IN ('SCHEDULED','ACTIVE') THEN s.status
-                     WHEN b.total>0 AND (p.status IS DISTINCT FROM 'SUCCESS' OR p.amount<>b.total) THEN 'UNPAID'
+                     WHEN booking_balance(b.booking_id)<>b.total THEN 'UNPAID'
                      ELSE coalesce(t.status,'READY') END
             FROM booking b JOIN booking_seat l ON l.booking_id=b.booking_id
             JOIN screening s ON s.screening_id=b.screening_id JOIN movie m ON m.movie_id=s.movie_id
@@ -155,9 +154,7 @@ public class TicketService {
                          WHEN t.status<>'VALID' OR b.status<>'CONFIRMED' OR l.status<>'ACTIVE'
                            OR s.status NOT IN ('SCHEDULED','ACTIVE') OR i.state<>'BOOKED'
                            OR s.ends_at<=clock_timestamp() OR a.status<>'ACTIVE' THEN 'INVALID'
-                         WHEN b.total>0 AND (SELECT p.status='SUCCESS' AND p.amount=b.total
-                             FROM payment p WHERE p.booking_id=b.booking_id ORDER BY payment_id DESC LIMIT 1)
-                             IS NOT TRUE THEN 'UNPAID'
+                         WHEN booking_balance(b.booking_id)<>b.total THEN 'UNPAID'
                          ELSE 'ACCEPTED' END
                 FROM ticket t JOIN booking_seat l USING(booking_seat_id,booking_id)
                 JOIN booking b ON b.booking_id=l.booking_id JOIN screening s ON s.screening_id=b.screening_id

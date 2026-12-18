@@ -1,3 +1,4 @@
+import { CustomerDesk, MonitoringDesk } from './Aftercare'
 import { BookingHistory } from './Tickets'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -14,6 +15,7 @@ type AuthMode = 'customer' | 'admin'
 type AppSection = 'catalogue' | 'account'
 
 function App() {
+  const [historyVersion, setHistoryVersion] = useState(0)
   const [account, setAccount] = useState<AccountProfile | null>(null)
   const [activeSection, setActiveSection] = useState<AppSection>('catalogue')
   const [loadingSession, setLoadingSession] = useState(true)
@@ -458,7 +460,8 @@ function App() {
 
         {activeSection === 'account' && account?.role === 'CUSTOMER' && (
           <section className="dashboard" aria-label="Customer account">
-            <BookingHistory key={account.accountId} />
+            <BookingHistory key={account.accountId + '-' + historyVersion} />
+            <CustomerDesk key={account.accountId} updated={() => setHistoryVersion(v => v + 1)} />
             <article className="panel">
               <div className="panel-heading">
                 <div>
@@ -525,6 +528,7 @@ function App() {
         {activeSection === 'account'
           && (account?.role === 'BRANCH_ADMIN' || account?.role === 'SUPER_ADMIN') && (
           <section className="dashboard" aria-label="Administrator account">
+            {account.role === 'SUPER_ADMIN' && <MonitoringDesk />}
             <CinemaDesk key={account.accountId} global={account.role === 'SUPER_ADMIN'} />
             <article className="panel">
               <p className="eyebrow">ADMINISTRATOR ACCOUNT</p>

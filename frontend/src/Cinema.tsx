@@ -1,3 +1,4 @@
+import { BranchDesk, CancelShow } from './Aftercare'
 import { Admission } from './Tickets'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -687,6 +688,7 @@ export function CinemaDesk({ global }: { global: boolean }) {
                 ) : (
                   branch.status === 'ACTIVE' && (
                     <>
+                      <BranchDesk branch={branch.branch_id} />
                       <details>
                         <summary>Ticket admission</summary>
                         <Admission branch={branch.branch_id} />
@@ -802,6 +804,7 @@ export function CinemaDesk({ global }: { global: boolean }) {
                                   {pkTime(new Date(s.start)).replace('T', ' ')} · {s.title} · PKR {s.price}
                                 </summary>
                                 {showForm(s)}
+                                <CancelShow branch={branch.branch_id} show={s.screening_id} updated={() => refresh(branch.branch_id)} />
                               </details>
                             ))}
                           {showForm()}

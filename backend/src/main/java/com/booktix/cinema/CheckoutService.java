@@ -127,6 +127,10 @@ public class CheckoutService {
                 VALUES (?,'BOOKING_CONFIRMED',jsonb_build_object('bookingId',?::bigint))
                 """, command.id(), booking);
         tickets.issue(booking, customer);
+        db.update("""
+                INSERT INTO notification(customer_id,event_type,payload)
+                VALUES (?,'BOOKING_CONFIRMED',jsonb_build_object('message',?::text))
+                """, customer, "Booking #" + booking + " confirmed. Your tickets are ready.");
         record(command.id(), Long.toString(booking));
         // A late result rolls back every write, including the request key.
         if (db.update("""
