@@ -39,15 +39,15 @@ public class OperationsService {
         List<Map<String, Object>> branches = jdbc.queryForList("""
             SELECT b.branch_id,b.name,c.name AS city,b.status,
               (SELECT count(*) FROM booking bk JOIN screening sh USING(screening_id)
-                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id
+                 JOIN screen sc ON sc.screen_id=sh.screen_id WHERE sc.branch_id=b.branch_id
                  AND bk.status='CONFIRMED') AS confirmed_bookings,
               (SELECT coalesce(sum(p.amount),0) FROM payment p JOIN booking bk USING(booking_id)
-                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 JOIN screening sh USING(screening_id) JOIN screen sc ON sc.screen_id=sh.screen_id
                  WHERE sc.branch_id=b.branch_id AND p.status='SUCCESS') AS successful_payment_total,
               (SELECT count(*) FROM screening_seat ss JOIN screening sh USING(screening_id)
-                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id) AS inventory_seats,
+                 JOIN screen sc ON sc.screen_id=sh.screen_id WHERE sc.branch_id=b.branch_id) AS inventory_seats,
               (SELECT count(*) FROM booking_seat bs JOIN booking bk USING(booking_id)
-                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 JOIN screening sh ON sh.screening_id=bk.screening_id JOIN screen sc ON sc.screen_id=sh.screen_id
                  WHERE sc.branch_id=b.branch_id AND bs.status='ACTIVE') AS occupied_seats
             FROM cinema_branch b JOIN city c USING(city_id)
             ORDER BY c.name,b.name
@@ -71,15 +71,15 @@ public class OperationsService {
         Map<String, Object> totals = jdbc.queryForMap("""
             SELECT b.branch_id,b.name,c.name AS city,
               (SELECT count(*) FROM booking bk JOIN screening sh USING(screening_id)
-                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id
+                 JOIN screen sc ON sc.screen_id=sh.screen_id WHERE sc.branch_id=b.branch_id
                  AND bk.status='CONFIRMED') AS confirmed_bookings,
               (SELECT coalesce(sum(p.amount),0) FROM payment p JOIN booking bk USING(booking_id)
-                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 JOIN screening sh USING(screening_id) JOIN screen sc ON sc.screen_id=sh.screen_id
                  WHERE sc.branch_id=b.branch_id AND p.status='SUCCESS') AS successful_sales,
               (SELECT count(*) FROM screening_seat ss JOIN screening sh USING(screening_id)
-                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id) AS inventory_seats,
+                 JOIN screen sc ON sc.screen_id=sh.screen_id WHERE sc.branch_id=b.branch_id) AS inventory_seats,
               (SELECT count(*) FROM booking_seat bs JOIN booking bk USING(booking_id)
-                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 JOIN screening sh ON sh.screening_id=bk.screening_id JOIN screen sc ON sc.screen_id=sh.screen_id
                  WHERE sc.branch_id=b.branch_id AND bs.status='ACTIVE') AS occupied_seats
             FROM cinema_branch b JOIN city c USING(city_id)
             WHERE b.branch_id=?

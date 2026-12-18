@@ -17,6 +17,22 @@ public class ShowtimeController {
         this.db = db;
     }
 
+    @GetMapping("/api/v1/movies/schedule")
+    public ApiResponse<?> calendar() {
+        return ApiResponse.ok("Next screenings by city", db.queryForList("""
+            SELECT m.movie_id,c.name AS city,b.name AS branch,
+              to_char(min(s.starts_at) AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD') AS day,
+              to_char(min(s.starts_at) AT TIME ZONE 'Asia/Karachi','HH24:MI') AS time
+            FROM screening s JOIN movie m USING(movie_id) JOIN screen r USING(screen_id)
+            JOIN cinema_branch b USING(branch_id) JOIN city c USING(city_id)
+            LEFT JOIN branch_movie bm USING(movie_id,branch_id)
+            WHERE s.status IN ('ACTIVE','SCHEDULED') AND s.starts_at>now() AND r.status='ACTIVE'
+              AND b.status='ACTIVE' AND m.status='ACTIVE' AND c.status='ACTIVE' AND coalesce(bm.enabled,true)
+              AND (m.release_date IS NULL OR m.release_date <= (now() AT TIME ZONE 'Asia/Karachi')::date)
+            GROUP BY m.movie_id,c.name,b.branch_id ORDER BY min(s.starts_at)
+            """));
+    }
+
     @GetMapping("/api/v1/showtimes")
     public ApiResponse<?> find(
             @RequestParam LocalDate date,

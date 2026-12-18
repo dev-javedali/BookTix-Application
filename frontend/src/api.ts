@@ -45,6 +45,10 @@ export interface Movie {
   genre: string | null
   trailerUrl: string | null
   status: 'ACTIVE' | 'INACTIVE'
+  releaseDate: string | null
+  ageRating: string | null
+  bookings: number
+  recentBookings: number
   posterAvailable: boolean
 }
 

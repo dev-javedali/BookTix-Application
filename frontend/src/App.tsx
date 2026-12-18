@@ -1,3 +1,4 @@
+import { About, SupportTopics } from './Information'
 import { CustomerDesk, MonitoringDesk } from './Aftercare'
 import { BookingHistory } from './Tickets'
 import { useEffect, useState } from 'react'
@@ -147,7 +148,7 @@ function App() {
       setSessions([])
       setRecoveryCodes([])
       setTwoFactorPending(false)
-      location.replace('/login')
+      location.replace(staffPath ? '/staff/access' : '/login')
     } catch (requestError) {
       setError(messageFor(requestError))
     } finally {
@@ -307,20 +308,14 @@ function App() {
       <div className="content">
         {activeSection === 'account' && <div className="intro">
           <p className="eyebrow">YOUR BOOKTIX ACCOUNT</p>
-          <h1>{account ? (account.role === 'CUSTOMER' ? 'Welcome, ' : formatRole(account.role) + ' · ') + (account.fullName || account.email) : 'Your tickets in one place'}</h1>
+          <h1>{!account && staffPath ? 'Staff access' : account ? (account.role === 'CUSTOMER' ? 'Welcome, ' : formatRole(account.role) + ' · ') + (account.fullName || account.email) : 'Your tickets in one place'}</h1>
         </div>}
 
-        {activeSection === 'about' && <section className="info">
-          <p className="eyebrow">ABOUT BOOKTIX</p>
-          <h1>Plan your cinema visit</h1>
-          <p>BookTix brings movie listings, branch schedules and digital tickets together. Find a screening by city and date. All showtimes use Pakistan time and prices are in PKR.</p>
-          <h2>From seat to screen</h2>
-          <p>Sign in, select up to 12 seats and confirm the branch before your hold expires. Checkout uses simulated payments. Your QR tickets and downloadable PDFs appear under Account.</p>
-          <a className="action" href="#showtimes">Find a show</a>
-        </section>}
+        {activeSection === 'about' && <About />}
         {activeSection === 'contact' && <section className="info">
           <p className="eyebrow">CUSTOMER SUPPORT</p>
           <h1>Contact us</h1>
+          <SupportTopics />
           <p>For ticket, cancellation or transfer questions, contact the branch handling your booking. Choose the branch and include your booking number if you have one. Replies appear in your support threads.</p>
           {account?.role === 'CUSTOMER'
             ? <CustomerDesk supportOnly updated={() => setHistoryVersion(v => v + 1)} />
@@ -560,7 +555,7 @@ function App() {
         )}
       </div>
       <footer className="footer">
-        <span>BookTix</span>
+        <span>BookTix · Portfolio demo · Simulated payments only</span>
         <a href="#about">About</a><a href="#contact">Contact us</a>
       </footer>
     </main>

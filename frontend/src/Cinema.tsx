@@ -258,8 +258,10 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
 export function Showtimes({ account, initialTitle }: { account: AccountProfile | null, initialTitle: string }) {
   const [today] = useState(() => pkTime(new Date()).slice(0, 10))
   const days = Array.from({length: 7}, (_,i) => pkTime(new Date(Date.parse(today) + i*86400000)).slice(0,10))
-  const [date, setDate] = useState(() => pkTime(new Date()).slice(0, 10))
-  const [city, setCity] = useState('')
+  const params = new URLSearchParams(location.hash.split('?')[1])
+  const [date, setDate] = useState(params.get('day') || today)
+  const [city, setCity] = useState(params.get('city') || '')
+  const [retry,setRetry] = useState(0)
   const [branch, setBranch] = useState('')
   const [search, setSearch] = useState(initialTitle)
   const [schedule, setSchedule] = useState<Schedule>()
@@ -280,7 +282,7 @@ export function Showtimes({ account, initialTitle }: { account: AccountProfile |
     return () => {
       live = false
     }
-  }, [date])
+  }, [date,retry])
   const locations = schedule?.locations ?? []
   const shows = schedule?.shows.filter(
     (s) =>
@@ -344,6 +346,7 @@ export function Showtimes({ account, initialTitle }: { account: AccountProfile |
           Movie
           <input
             type="search"
+            list="scheduled-movies"
             placeholder="Search by title"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -359,6 +362,8 @@ export function Showtimes({ account, initialTitle }: { account: AccountProfile |
           Clear filters
         </button>
       </div>
+      <datalist id="scheduled-movies">{[...new Set(schedule?.shows.map(s=>s.title))].map(t=><option value={t} key={t}/>)}</datalist>
+      {error && <button onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry schedule</button>}
       <div aria-live="polite">
         {error ||
           (!date

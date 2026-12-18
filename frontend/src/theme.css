@@ -202,3 +202,15 @@
 @media(max-width:560px) {
   .catalogue-heading > div { flex: auto; }
 }
+.benefits { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:14px; margin:24px 0; }
+.benefits article { padding:22px; background:var(--surface); border:1px solid var(--line); border-radius:18px; }
+.benefits h3 { margin:0 0 10px; font-size:18px; }
+.benefits p { margin:0; line-height:1.6; color:var(--muted); }
+.metric { display:grid; grid-template-columns:minmax(100px,1fr) 40% 40px; gap:12px; margin:10px 0; align-items:center; }
+.metric meter { width:100%; }
+.metric meter::-webkit-meter-optimum-value { background:var(--blue); }
+.switches,.discover { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.discover { justify-content:space-between; margin-top:18px; }
+.discover #collection { margin:0; }
+.switches button,.shell .discover select,.operations select { padding:11px 17px; border:1px solid var(--line); color:#daedff; background:var(--surface); border-radius:14px; font:inherit; font-size:14px; cursor:pointer; }
+.switches button[aria-pressed=true],.switches button:hover { border-color:var(--blue); color:#fff; background:#13395c; }
