@@ -191,3 +191,9 @@
 @media(max-width: 550px) {
   .show-card { grid-template-columns: minmax(0,1fr); }
 }
+.shell .auth-switch { color: var(--muted); }
+.shell .text-button { color: #75c7ff; background: transparent; }
+.movie-detail-poster { height: auto; max-height: none; background: transparent; }
+.movie-detail-layout > div:only-child { grid-column: 1/-1; }
+.shell .message { margin-inline: auto; }
+.shell .seat-picker:focus-visible { outline-offset: -3px; }

@@ -166,13 +166,14 @@ function Threads({ rows, branch, post }: { rows: Thread[]; branch?: number; post
   })
 }
 
-export function CustomerDesk({ updated }: { updated: () => void }) {
+export function CustomerDesk({ updated, supportOnly = false }: { updated: () => void; supportOnly?: boolean }) {
   const { data, busy, post, refresh, info } = useDesk<Customer>(account + '/activity', updated)
   const [branch, setBranch] = useState(0)
   return <article className="panel panel-wide care">
-    <div className="panel-heading"><h2>Bookings & support</h2><button disabled={busy} onClick={refresh}>Refresh</button></div>
+    <div className="panel-heading"><h2>{supportOnly ? 'Branch support' : 'Bookings & support'}</h2><button disabled={busy} onClick={refresh}>Refresh</button></div>
     {info}
     {data && <fieldset disabled={busy}>
+      {!supportOnly && <>
       <details><summary>Inbox · {data.notices.filter(n => !n.seen).length} unread</summary>
         {!data.notices.length && <p>No notifications yet.</p>}
         {data.notices.map(n => <div className="desk-item" key={n.notice_id}>
@@ -204,7 +205,8 @@ export function CustomerDesk({ updated }: { updated: () => void }) {
         <h4>Can I change cities?</h4><p>Before the cutoff, cancel and rebook. Afterwards, request a transfer if the branch window is open. Approval lasts up to ten minutes. Only one successful move is allowed.</p>
         <h4>How are refunds paid?</h4><p>Eligible refunds are simulated automatically and appear in Transactions & options.</p>
       </details>
-      <details><summary>Contact branch support</summary>
+      </>}
+      <details open={supportOnly}><summary>Contact branch support</summary>
         <form onSubmit={submit(f => post(account + '/support', { branch, booking: Number(f.get('booking')) || null,
           subject: f.get('subject'), message: f.get('message') }, 'Request opened. See your support threads below.'))}>
           <label>Branch<select required value={branch || ''} onChange={e => setBranch(Number(e.target.value))}>

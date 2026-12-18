@@ -321,7 +321,7 @@ function App() {
           <h1>Contact us</h1>
           <p>For ticket, cancellation or transfer questions, contact the branch handling your booking. Choose the branch and include your booking number if you have one. Replies appear in your support threads.</p>
           {account?.role === 'CUSTOMER'
-            ? <CustomerDesk updated={() => setHistoryVersion(v => v + 1)} />
+            ? <CustomerDesk supportOnly updated={() => setHistoryVersion(v => v + 1)} />
             : <><p>Open Bookings &amp; support in your customer account, then select Contact branch support.</p>
               <a className="action" href="#account">{account ? 'Manage account' : 'Sign in for support'}</a></>}
         </section>}

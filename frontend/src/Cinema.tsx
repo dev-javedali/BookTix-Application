@@ -193,7 +193,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
     {account?.role==='CUSTOMER' && <>
       <div className="booking-layout"><div className="auditorium">
       <div className="seat-screen">SCREEN</div>
-      <div className="seat-picker">{Array.from(rows, ([row, group]) =>
+      <div className="seat-picker" role="region" aria-label="Seat map" tabIndex={0}>{Array.from(rows, ([row, group]) =>
         <div className="seat-row" key={row}>
         {group.sort((a,b) => a.label.localeCompare(b.label, 'en', {numeric:true})).map(seat=>{
         const chosen=selected.includes(seat.seat_id)
