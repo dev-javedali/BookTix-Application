@@ -10,7 +10,7 @@ import type { AccountProfile, ActiveSession, BranchInfo, LoginResult } from './a
 import MovieCatalogue from './MovieCatalogue'
 import './App.css'
 import { CinemaDesk, Invitation, Showtimes } from './Cinema'
-import { OperationsDesk } from './Operations'
+import { OperationsDesk, ServiceNotice } from './Operations'
 
 type AuthMode = 'customer' | 'admin'
 type AppSection = 'catalogue' | 'account'
@@ -303,6 +303,7 @@ function App() {
         )}
       </header>
 
+      <ServiceNotice />
       <div className="content">
         <div className="intro">
           <p className="eyebrow">{activeSection === 'catalogue' ? 'BOOKTIX MOVIE CATALOGUE' : 'YOUR ACCOUNT, YOUR TICKETS'}</p>
