@@ -48,7 +48,7 @@ public class OperationsService {
         result.put("totals", totals);
         result.put("branches", branches);
         result.put("service", serviceStatus());
-        result.put("backup", backupStatus());
+        result.put("backup", backupStatus(actor));
         return result;
     }
 
