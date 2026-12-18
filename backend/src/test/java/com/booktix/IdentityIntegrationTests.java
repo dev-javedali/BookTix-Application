@@ -47,6 +47,50 @@ class IdentityIntegrationTests {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Test
+    void staffAndCustomerCredentialsCannotCrossPortals() throws Exception {
+        String customer = uniqueEmail();
+        accountService.register(new RegistrationRequest("Customer", customer, PASSWORD, null));
+        long id = createAdmin("SUPER_ADMIN", null);
+        String staff = jdbcTemplate.queryForObject("SELECT email FROM account WHERE account_id=?", String.class,id);
+        for (String email : java.util.List.of(customer,staff)) {
+            mockMvc.perform(post(email.equals(customer)?"/api/v1/auth/staff/login":"/api/v1/auth/login")
+                .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(loginJson(email,PASSWORD)))
+                .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void legacyPasswordUpgradeOnlyFollowsSuccessfulAuthentication() throws Exception {
+        String email=uniqueEmail();
+        accountService.register(new RegistrationRequest("Upgrade", email, PASSWORD, null));
+        String sql="SELECT password_hash FROM account WHERE email_key=?";
+        org.junit.jupiter.api.Assertions.assertTrue(jdbcTemplate.queryForObject(sql,String.class,email).startsWith("{argon2id}$argon2id$"));
+        String legacy="{bcrypt}"+new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(PASSWORD);
+        jdbcTemplate.update("UPDATE account SET password_hash=? WHERE email_key=?",legacy,email);
+        mockMvc.perform(post("/api/v1/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(loginJson(email,"incorrect-password"))).andExpect(status().isUnauthorized());
+        org.junit.jupiter.api.Assertions.assertEquals(legacy,jdbcTemplate.queryForObject(sql,String.class,email));
+        loginCustomer(email);
+        String upgraded=jdbcTemplate.queryForObject(sql,String.class,email);
+        org.junit.jupiter.api.Assertions.assertTrue(upgraded.startsWith("{argon2id}$argon2id$"));
+        org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches(PASSWORD,upgraded));
+        loginCustomer(email);
+        org.junit.jupiter.api.Assertions.assertEquals(upgraded,jdbcTemplate.queryForObject(sql,String.class,email));
+    }
+
+    @Test
+    void fiveFailuresTemporarilyBlockLogin() throws Exception {
+        String email=uniqueEmail();
+        accountService.register(new RegistrationRequest("Limit", email, PASSWORD,null));
+        for(int i=0;i<6;i++) {
+            mockMvc.perform(post("/api/v1/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(loginJson(email,i==5?PASSWORD:"wrong-password"))).andExpect(status().isUnauthorized());
+        }
+        jdbcTemplate.update("UPDATE account SET failure_window=now()-interval '16 minutes' WHERE email_key=?",email);
+        loginCustomer(email);
+    }
+
 
     @Test
     void registrationNormalizesEmailHashesPasswordAndRejectsDuplicate() throws Exception {
@@ -308,7 +352,7 @@ class IdentityIntegrationTests {
     private MockHttpSession beginAdminLogin(long adminId) throws Exception {
         String email = jdbcTemplate.queryForObject(
             "SELECT email FROM account WHERE account_id = ?", String.class, adminId);
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/staff/login")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(loginJson(email, PASSWORD)))

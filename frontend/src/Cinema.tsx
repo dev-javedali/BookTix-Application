@@ -188,7 +188,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
   }
   return <details className="seat-preview"  onToggle={e=>{if(e.currentTarget.open) void load()}}>
     <summary>Select seats</summary>
-    {!account && <a className="action" href="#account">Sign in to select seats</a>}
+    {!account && <a className="action" href="/login">Sign in to select seats</a>}
     {account && account.role !== 'CUSTOMER' && <p>Use a customer account to book seats.</p>}
     {account?.role==='CUSTOMER' && <>
       <div className="booking-layout"><div className="auditorium">
@@ -398,6 +398,7 @@ function newSecret() {
 
 export function Invitation() {
   const [secret, setSecret] = useState(newSecret)
+  const [codes, setCodes] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   async function accept(e: FormEvent<HTMLFormElement>) {
@@ -405,11 +406,12 @@ export function Invitation() {
     const form = e.currentTarget
     setBusy(true)
     try {
-      await apiRequest('/api/v1/auth/branch-invitations/accept', {
+      const recovery = await apiRequest<string[]>('/api/v1/auth/branch-invitations/accept', {
         method: 'POST',
         body: { ...Object.fromEntries(new FormData(form)), secret },
       })
       form.reset()
+      setCodes(recovery)
       setSecret(newSecret())
       setNote('Account activated. Sign in above with your email and password.')
     } catch (err) {
@@ -420,7 +422,9 @@ export function Invitation() {
   }
   return (
     <details className="cinema">
-      <summary>Accept a Branch Admin invitation</summary>
+      <summary>Activate staff invitation</summary>
+      {codes.length > 0 && <div role="status"><b>Save your single-use recovery codes now</b>
+        {codes.map(code => <code key={code}>{code}</code>)}</div>}
       <form onSubmit={accept}>
         <label>
           Invitation code

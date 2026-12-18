@@ -58,9 +58,9 @@ public class AccountService {
 
     public AccountProfile getProfile(long accountId) {
         return jdbcTemplate.queryForObject("""
-            SELECT a.account_id, a.email, a.role, c.full_name, c.phone
+            SELECT a.account_id, a.email, a.role, coalesce(c.full_name, ad.display_name) AS full_name, c.phone
             FROM account a
-            LEFT JOIN customer c ON c.account_id = a.account_id
+            LEFT JOIN customer c ON c.account_id = a.account_id LEFT JOIN admin ad ON ad.account_id=a.account_id
             WHERE a.account_id = ?
               AND a.status = 'ACTIVE'
             """, (rs, rowNum) -> new AccountProfile(
