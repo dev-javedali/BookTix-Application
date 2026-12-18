@@ -30,19 +30,18 @@ public class OperationsService {
             """);
         List<Map<String, Object>> branches = jdbc.queryForList("""
             SELECT b.branch_id,b.name,c.name AS city,b.status,
-                   count(DISTINCT bk.booking_id) FILTER (WHERE bk.status='CONFIRMED') AS confirmed_bookings,
-                   coalesce(sum(DISTINCT p.amount),0) AS successful_payment_total,
-                   count(DISTINCT ss.seat_id) AS inventory_seats,
-                   count(DISTINCT bs.booking_seat_id) FILTER (WHERE bs.status='ACTIVE') AS occupied_seats
-            FROM cinema_branch b
-            JOIN city c USING(city_id)
-            LEFT JOIN screen sc USING(branch_id)
-            LEFT JOIN screening sh USING(screen_id)
-            LEFT JOIN booking bk USING(screening_id)
-            LEFT JOIN payment p ON p.booking_id=bk.booking_id AND p.status='SUCCESS'
-            LEFT JOIN screening_seat ss ON ss.screening_id=sh.screening_id
-            LEFT JOIN booking_seat bs ON bs.screening_id=sh.screening_id
-            GROUP BY b.branch_id,b.name,c.name,b.status
+              (SELECT count(*) FROM booking bk JOIN screening sh USING(screening_id)
+                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id
+                 AND bk.status='CONFIRMED') AS confirmed_bookings,
+              (SELECT coalesce(sum(p.amount),0) FROM payment p JOIN booking bk USING(booking_id)
+                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 WHERE sc.branch_id=b.branch_id AND p.status='SUCCESS') AS successful_payment_total,
+              (SELECT count(*) FROM screening_seat ss JOIN screening sh USING(screening_id)
+                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id) AS inventory_seats,
+              (SELECT count(*) FROM booking_seat bs JOIN booking bk USING(booking_id)
+                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 WHERE sc.branch_id=b.branch_id AND bs.status='ACTIVE') AS occupied_seats
+            FROM cinema_branch b JOIN city c USING(city_id)
             ORDER BY c.name,b.name
             """);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -58,20 +57,19 @@ public class OperationsService {
         requireBranch(actor, branchId);
         Map<String, Object> totals = jdbc.queryForMap("""
             SELECT b.branch_id,b.name,c.name AS city,
-                   count(DISTINCT bk.booking_id) FILTER (WHERE bk.status='CONFIRMED') AS confirmed_bookings,
-                   coalesce((SELECT sum(p.amount) FROM payment p JOIN booking x ON x.booking_id=p.booking_id
-                     JOIN screening sx ON sx.screening_id=x.screening_id JOIN screen sr ON sr.screen_id=sx.screen_id
-                     WHERE sr.branch_id=b.branch_id AND p.status='SUCCESS'),0) AS successful_sales,
-                   count(DISTINCT ss.seat_id) AS inventory_seats,
-                   count(DISTINCT bs.booking_seat_id) FILTER (WHERE bs.status='ACTIVE') AS occupied_seats
+              (SELECT count(*) FROM booking bk JOIN screening sh USING(screening_id)
+                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id
+                 AND bk.status='CONFIRMED') AS confirmed_bookings,
+              (SELECT coalesce(sum(p.amount),0) FROM payment p JOIN booking bk USING(booking_id)
+                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 WHERE sc.branch_id=b.branch_id AND p.status='SUCCESS') AS successful_sales,
+              (SELECT count(*) FROM screening_seat ss JOIN screening sh USING(screening_id)
+                 JOIN screen sc USING(screen_id) WHERE sc.branch_id=b.branch_id) AS inventory_seats,
+              (SELECT count(*) FROM booking_seat bs JOIN booking bk USING(booking_id)
+                 JOIN screening sh USING(screening_id) JOIN screen sc USING(screen_id)
+                 WHERE sc.branch_id=b.branch_id AND bs.status='ACTIVE') AS occupied_seats
             FROM cinema_branch b JOIN city c USING(city_id)
-            LEFT JOIN screen sc USING(branch_id)
-            LEFT JOIN screening sh USING(screen_id)
-            LEFT JOIN screening_seat ss ON ss.screening_id=sh.screening_id
-            LEFT JOIN booking bk ON bk.screening_id=sh.screening_id
-            LEFT JOIN booking_seat bs ON bs.booking_id=bk.booking_id AND bs.status='ACTIVE'
             WHERE b.branch_id=?
-            GROUP BY b.branch_id,b.name,c.name
             """, branchId);
         return Map.of("branch", totals);
     }
@@ -99,7 +97,13 @@ public class OperationsService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> backupStatus() {
+    public Map<String, Object> backupStatus(AccountPrincipal actor) {
+        requireSuperAdmin(actor);
+        return backupStatusSnapshot();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> backupStatusSnapshot() {
         List<Map<String, Object>> latestAttempt = jdbc.queryForList("""
             SELECT backup_id,job_type,created_at,result,verified_at,sha256,size_bytes,failure_reason
             FROM backup ORDER BY created_at DESC,backup_id DESC LIMIT 1
@@ -114,9 +118,9 @@ public class OperationsService {
             FROM restore_test ORDER BY tested_at DESC,test_id DESC LIMIT 1
             """);
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("lastAttempt", latestAttempt.isEmpty() ? null : latestAttempt.getFirst());
-        result.put("lastSuccessful", latestSuccess.isEmpty() ? null : latestSuccess.getFirst());
-        result.put("lastRestoreTest", latestRestore.isEmpty() ? null : latestRestore.getFirst());
+        result.put("lastAttempt", latestAttempt.isEmpty() ? null : latestAttempt.get(0));
+        result.put("lastSuccessful", latestSuccess.isEmpty() ? null : latestSuccess.get(0));
+        result.put("lastRestoreTest", latestRestore.isEmpty() ? null : latestRestore.get(0));
         return result;
     }
 
