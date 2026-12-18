@@ -38,6 +38,14 @@ public class SessionService {
         if (sessionId == null) {
             throw new IllegalStateException("Could not create session metadata");
         }
+        jdbcTemplate.update("""
+            INSERT INTO notification(customer_id,event_type,payload)
+            SELECT ?, 'UNFAMILIAR_LOGIN', jsonb_build_object('message',?::text)
+            WHERE EXISTS (SELECT 1 FROM customer WHERE account_id=?)
+              AND EXISTS (SELECT 1 FROM session WHERE account_id=? AND session_id<>?)
+              AND NOT EXISTS (SELECT 1 FROM session WHERE account_id=? AND session_id<>? AND browser=?)
+            """, accountId, "Sign-in from an unfamiliar browser on " + device
+                + ". If this was not you, sign out other sessions.", accountId,accountId,sessionId,accountId,sessionId,browser);
         httpSession.setMaxInactiveInterval(SESSION_TIMEOUT_SECONDS);
         httpSession.setAttribute(SESSION_RECORD_ID, sessionId);
         return sessionId;

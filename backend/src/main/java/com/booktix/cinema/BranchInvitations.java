@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +30,7 @@ import java.util.Locale;
 @Transactional
 public class BranchInvitations {
     private final JdbcTemplate db;
+    private final ApplicationEventPublisher events;
     private final CinemaService cinema;
     private final PasswordEncoder encoder;
     private final TotpService totp;
@@ -37,11 +39,13 @@ public class BranchInvitations {
 
     BranchInvitations(
             JdbcTemplate db,
+            ApplicationEventPublisher events,
             CinemaService cinema,
             PasswordEncoder encoder,
             TotpService totp,
             AdminSecondFactorService factors) {
         this.db = db;
+        this.events = events;
         this.cinema = cinema;
         this.encoder = encoder;
         this.totp = totp;
@@ -102,6 +106,7 @@ public class BranchInvitations {
             return ResponseEntity.status(409)
                     .body(new ApiError(false, "Email already registered", List.of()));
         cinema.audit(actor, "INVITE", "ADMIN", ids.getFirst());
+        events.publishEvent(new InvitationDelivery.Invitation(actor.accountId(),ids.getFirst(),email,token));
         return ResponseEntity.ok()
                 .header("Cache-Control", "no-store")
                 .body(ApiResponse.ok("Invitation issued", token));
