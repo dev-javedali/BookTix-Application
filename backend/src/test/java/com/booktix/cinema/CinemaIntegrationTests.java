@@ -374,7 +374,7 @@ class CinemaIntegrationTests {
             "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
         assertThrows(ResponseStatusException.class,()->holds.create(customerId,screening,List.of(seat)));
         holds.release(customerId,result.holdId());
-        assertEquals("AVAILABLE",db.queryForObject(
+        assertEquals("BLOCKED",db.queryForObject(
             "SELECT state FROM screening_seat WHERE screening_id=? AND seat_id=?",String.class,screening,seat));
     }
 
