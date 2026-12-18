@@ -157,3 +157,18 @@ export function OperationsDesk({ role }: { role: Role }) {
     </section>}
   </article>
 }
+
+export function ServiceNotice() {
+  const [notice, setNotice] = useState<{ enabled: boolean; message: string }>()
+  useEffect(() => {
+    let active = true
+    apiRequest<{ maintenance: { enabled: boolean; message: string } }>('/api/v1/service-status')
+      .then(data => { if (active) setNotice(data.maintenance) })
+      .catch(() => { if (active) setNotice(undefined) })
+    return () => { active = false }
+  }, [])
+  if (!notice?.enabled) return null
+  return <div className="service-notice" role="status">
+    <strong>Scheduled maintenance</strong><span>{notice.message}</span>
+  </div>
+}
