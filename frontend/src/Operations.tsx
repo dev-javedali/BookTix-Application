@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiRequest } from './api'
 import './Operations.css'
@@ -41,7 +41,7 @@ export function OperationsDesk({ role }: { role: Role }) {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     setStatus('')
     try {
       if (role === 'SUPER_ADMIN') {
@@ -54,9 +54,9 @@ export function OperationsDesk({ role }: { role: Role }) {
         setMessage(data.service.maintenance.message)
       }
     } catch (e) { setStatus(error(e)) }
-  }
+  }, [role])
 
-  useEffect(() => { void refresh() }, [role])
+  useEffect(() => { void refresh() }, [refresh])
 
   async function loadBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
