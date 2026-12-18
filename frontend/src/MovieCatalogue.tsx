@@ -1,3 +1,4 @@
+import { MovieReviews } from './Aftercare'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, apiRequest } from './api'
@@ -401,6 +402,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
               <button type="button" className="button button-quiet" onClick={() => setSelectedMovie(null)}>Back to catalogue</button>
             </div>
           </div>
+          <MovieReviews key={selectedMovie.movieId} movie={selectedMovie.movieId} customer={account?.role === 'CUSTOMER'} />
           <div className="movie-detail-layout">
             {selectedMovie.posterAvailable && (
               <img
