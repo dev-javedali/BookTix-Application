@@ -194,6 +194,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
     <summary>Select seats</summary>
     {!account && <a className="action" href="/login">Sign in to select seats</a>}
     {account && account.role !== 'CUSTOMER' && <p>Use a customer account to book seats.</p>}
+    {account?.role==='CUSTOMER' && !account.emailVerified && <p><a href="/account">Verify your email in Account</a> before holding seats.</p>}
     {account?.role==='CUSTOMER' && <>
       <div className="booking-layout"><div className="auditorium">
       <div className="seat-screen">SCREEN</div>
@@ -217,7 +218,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
         <button type="button" key={s.seat_id} disabled={busy || !!pending} aria-label={'Remove ' + s.label}
           onClick={()=>setSelected(ids=>ids.filter(id=>id!==s.seat_id))}>{s.label} · PKR {s.price} ×</button>)}</div>
       <p>Subtotal · PKR {(seats.filter(s=>selected.includes(s.seat_id)).reduce((sum,s)=>sum+s.price,0)).toLocaleString('en-PK')}</p>
-      <button type="button" disabled={busy||!!pending||!selected.length} onClick={()=>void (hold?replaceHold():createHold())}>
+      <button type="button" disabled={busy||!!pending||!selected.length||!account.emailVerified} onClick={()=>void (hold?replaceHold():createHold())}>
         {busy?'Please wait…':hold?'Update held seats':'Hold selected seats'}
       </button>
       {hold && <div className="hold-summary"><b>Hold #{hold.holdId}</b> · {hold.seats.join(', ')} · PKR {Number(hold.total).toFixed(2)}

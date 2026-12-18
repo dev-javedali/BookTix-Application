@@ -1,3 +1,4 @@
+import { EmailRequest } from './EmailActions'
 import { About, SupportTopics } from './Information'
 import { CustomerDesk, MonitoringDesk } from './Aftercare'
 import { BookingHistory } from './Tickets'
@@ -420,6 +421,7 @@ function App() {
                     </button>
                   </form>
                 )}
+                {!staffPath && !registering && <EmailRequest />}
                 {authMode === 'customer' && (
                   <p className="auth-switch">
                     {registering ? 'Already have an account?' : 'New to BookTix?'}{' '}
@@ -442,6 +444,7 @@ function App() {
 
         {activeSection === 'account' && account?.role === 'CUSTOMER' && (
           <section className="dashboard" aria-label="Customer account">
+            {!account.emailVerified && <article className="panel panel-wide"><EmailRequest email={account.email}/></article>}
             <a className="action" href="/bookings">My bookings</a>
             <BookingHistory key={account.accountId + '-' + historyVersion} />
             <CustomerDesk key={account.accountId} updated={() => setHistoryVersion(v => v + 1)} />

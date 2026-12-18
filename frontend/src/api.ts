@@ -6,6 +6,7 @@ export interface ApiResponse<T> {
 
 export interface AccountProfile {
   accountId: number
+  emailVerified: boolean
   email: string
   role: 'CUSTOMER' | 'BRANCH_ADMIN' | 'SUPER_ADMIN'
   fullName: string | null

@@ -49,6 +49,28 @@ class CinemaIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired SessionService sessions;
     @Autowired ObjectMapper json;
+    @Test
+    void emailVerificationAndResetLinksAreSingleUseAndExpire() throws Exception {
+        var buyer=customerPrincipal();
+        long screening=schedule();
+        db.update("UPDATE account SET email_verified_at=NULL WHERE account_id=?",buyer.accountId());
+        mvc.perform(post("/api/v1/showtimes/"+screening+"/holds").with(user(buyer)).session(session(buyer)).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isForbidden());
+        String path="/api/v1/auth/email/complete";
+        for(boolean reset:List.of(false,true)) {
+            String token=(reset?"r":"v").repeat(43);
+            String field=reset?"reset":"verification";
+            byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            db.update("UPDATE account SET "+field+"_hash=?,"+field+"_sent=now()-interval '31 minutes' WHERE account_id=?",hash,buyer.accountId());
+            String payload=json.writeValueAsString(new com.booktix.identity.EmailActions.Link(token,reset?"updated-test-password":null));
+            mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isUnauthorized());
+            db.update("UPDATE account SET "+field+"_sent=now() WHERE account_id=?",buyer.accountId());
+            mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isOk());
+            mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isUnauthorized());
+        }
+        assertTrue(db.queryForObject("SELECT email_verified_at IS NOT NULL FROM account WHERE account_id=?",Boolean.class,buyer.accountId()));
+    }
     @Autowired com.booktix.admin.OperationsService ops;
 
     @Test
@@ -390,7 +412,7 @@ class CinemaIntegrationTests {
     private AccountPrincipal customerPrincipal() {
         String email = UUID.randomUUID() + "@booktix.test";
         long id = db.queryForObject(
-            "INSERT INTO account(email,email_key,password_hash,role) VALUES (?,?,'!','CUSTOMER') RETURNING account_id",
+            "INSERT INTO account(email,email_key,password_hash,role,email_verified_at) VALUES (?,?,'!','CUSTOMER',now()) RETURNING account_id",
             Long.class,email,email);
         db.update("INSERT INTO customer(account_id,full_name) VALUES (?,'Seat Test')",id);
         return new AccountPrincipal(id,email,"!","CUSTOMER");

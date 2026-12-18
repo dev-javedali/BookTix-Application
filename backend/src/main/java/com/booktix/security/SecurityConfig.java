@@ -68,7 +68,7 @@ public class SecurityConfig {
                     "/api/v1/auth/csrf",
                     "/api/v1/auth/branch-invitations/accept",
                     "/api/v1/showtimes", "/api/v1/showtimes/*/seats",
-                    "/api/v1/auth/register",
+                    "/api/v1/auth/register", "/api/v1/auth/email/request", "/api/v1/auth/email/complete",
                     "/api/v1/auth/login", "/api/v1/auth/staff/login",
                     "/api/v1/auth/totp/verify",
                     "/api/v1/auth/recovery/verify",

@@ -16,8 +16,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1")
 public class SeatHoldController {
+    @org.springframework.beans.factory.annotation.Value("${booktix.require-verified-email:true}")
+    private boolean requireVerification;
+    private final com.booktix.identity.AccountService accounts;
     private final SeatHoldService holds;
-    public SeatHoldController(SeatHoldService holds) { this.holds=holds; }
+    public SeatHoldController(SeatHoldService holds, com.booktix.identity.AccountService accounts) { this.holds=holds; this.accounts=accounts; }
 
     @GetMapping("/showtimes/{id}/seats")
     public ApiResponse<?> seats(@PathVariable long id) {
@@ -29,6 +32,8 @@ public class SeatHoldController {
             @AuthenticationPrincipal AccountPrincipal principal,@Valid @RequestBody CreateHoldRequest request) {
         if (principal==null || !"CUSTOMER".equals(principal.role()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Customer account required.");
+        if (requireVerification && !accounts.getProfile(principal.accountId()).emailVerified())
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Verify your email under Account before booking.");
         return ApiResponse.ok("Seats held temporarily",holds.create(principal.accountId(),id,request.seatIds()));
     }
 
