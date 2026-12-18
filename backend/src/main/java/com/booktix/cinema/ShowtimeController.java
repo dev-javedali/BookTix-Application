@@ -35,14 +35,14 @@ public class ShowtimeController {
                         """
                         SELECT s.screening_id,b.branch_id,b.name AS branch,c.name AS city,r.name AS screen,
                                m.movie_id,m.title,coalesce(bm.description,m.description) AS description,
-                               to_char(s.starts_at AT TIME ZONE 'Asia/Karachi','HH24:MI') AS time,s.price,
+                               to_char(s.starts_at AT TIME ZONE 'Asia/Karachi','HH24:MI') AS time,s.price,s.premium_price,s.vip_price,s.status,m.duration_min,
                                (SELECT count(*) FROM screening_seat i WHERE i.screening_id=s.screening_id
                                 AND i.state='AVAILABLE') AS available
                         FROM screening s JOIN screen r USING(screen_id)
                         JOIN cinema_branch b USING(branch_id) JOIN city c USING(city_id)
                         JOIN movie m USING(movie_id) LEFT JOIN branch_movie bm USING(branch_id,movie_id)
                         WHERE c.status='ACTIVE' AND b.status='ACTIVE' AND r.status='ACTIVE' AND m.status='ACTIVE'
-                          AND s.status IN ('SCHEDULED','ACTIVE') AND s.starts_at>now()
+                          AND s.status IN ('SCHEDULED','ACTIVE') AND s.starts_at>now() AND coalesce(bm.enabled,true) AND (m.release_date IS NULL OR m.release_date <= (now() AT TIME ZONE 'Asia/Karachi')::date)
                           AND s.starts_at>=? AND s.starts_at<? AND (?::bigint IS NULL OR b.branch_id=?)
                           AND (?::bigint IS NULL OR m.movie_id=?) ORDER BY s.starts_at,s.screening_id
                         """,

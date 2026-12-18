@@ -144,7 +144,7 @@ public class MovieService {
             request.genre().trim(),
             trailerUrl,
             "ACTIVE",
-            false);
+            false,null,null,0L,0L);
     }
 
     private static String normalizeFilter(String value) {

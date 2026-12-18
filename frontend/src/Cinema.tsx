@@ -17,6 +17,8 @@ type Branch = Location & { revision: number; city_id: number; status: string }
 type Listing = {
   screening_id: number
   title: string
+  premium_price?: number
+  vip_price?: number
   price: number
   branch: string
   city: string
@@ -39,12 +41,14 @@ type Show = {
   movie_id: number
   title: string
   start: string
+  premium_price?: number
+  vip_price?: number
   price: number
 }
 type Details = {
   branch: Branch
   assigned: number[]
-  movies: { movie_id: number; title: string; duration_min: number; description: string }[]
+  movies: { movie_id: number; title: string; enabled: boolean; duration_min: number; description: string }[]
   screens: { screen_id: number; name: string }[]
   seats: { seat_id: number; screen_id: number; label: string; seat_type: string; status: string }[]
   shows: Show[]
@@ -70,7 +74,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
   const holdKey = storageKey + '.hold'
   const [receipt, setReceipt] = useState('')
   const [confirmed, setConfirmed] = useState(false)
-  const [seats,setSeats]=useState<{seat_id:number;label:string;seat_type:string;state:string}[]>([])
+  const [seats,setSeats]=useState<{seat_id:number;label:string;seat_type:string;state:string;price:number}[]>([])
   const [hold, setHold] = useState(() => readSession<SeatHold>(holdKey) ?? undefined)
   const [selected,setSelected]=useState<number[]>(() => hold?.seatIds ?? [])
   useEffect(() => {
@@ -200,7 +204,7 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
         const ownHeld=!!hold?.seatIds?.includes(seat.seat_id)
         return <button type="button" key={seat.seat_id} data-state={chosen?'SELECTED':seat.state}
           aria-label={seat.label + ' ' + seat.seat_type + ' ' + (chosen ? 'selected' : seat.state)}
-          title={seat.label + ' · ' + seat.seat_type}
+          title={seat.label + ' · ' + seat.seat_type + ' · PKR ' + seat.price}
           aria-pressed={chosen} disabled={busy||!!pending||(!chosen && selected.length >= 12)||(seat.state!=='AVAILABLE'&&!chosen&&!ownHeld)}
           onClick={()=>setSelected(current=>chosen?current.filter(x=>x!==seat.seat_id):current.length<12?[...current,seat.seat_id]:current)}>
           {seat.label}<small>{seat.seat_type}</small>
@@ -211,8 +215,8 @@ function SeatPreview({ show, date, account }: { show: Listing; date: string; acc
       <h3>Selected tickets · {selected.length}/12</h3>
       <div className="ticket-chips">{seats.filter(s=>selected.includes(s.seat_id)).map(s=>
         <button type="button" key={s.seat_id} disabled={busy || !!pending} aria-label={'Remove ' + s.label}
-          onClick={()=>setSelected(ids=>ids.filter(id=>id!==s.seat_id))}>{s.label} ×</button>)}</div>
-      <p>Subtotal · PKR {(show.price * selected.length).toLocaleString('en-PK')}</p>
+          onClick={()=>setSelected(ids=>ids.filter(id=>id!==s.seat_id))}>{s.label} · PKR {s.price} ×</button>)}</div>
+      <p>Subtotal · PKR {(seats.filter(s=>selected.includes(s.seat_id)).reduce((sum,s)=>sum+s.price,0)).toLocaleString('en-PK')}</p>
       <button type="button" disabled={busy||!!pending||!selected.length} onClick={()=>void (hold?replaceHold():createHold())}>
         {busy?'Please wait…':hold?'Update held seats':'Hold selected seats'}
       </button>
@@ -378,7 +382,9 @@ export function Showtimes({ account, initialTitle }: { account: AccountProfile |
                         </details>
                       </div>
                       <div>
-                        PKR {s.price.toFixed(2)}
+                        Standard PKR {s.price.toFixed(2)}
+                        {s.premium_price != null && <p>Premium PKR {s.premium_price}</p>}
+                        {s.vip_price != null && <p>VIP PKR {s.vip_price}</p>}
                         <p>{s.available ? s.available + ' available' : 'No seats available'}</p>
                       </div>
                       <SeatPreview key={account?.accountId ?? 'guest'} show={s} date={date} account={account} />
@@ -562,6 +568,7 @@ export function CinemaDesk({ global }: { global: boolean }) {
               movie: Number(f.get('movie')),
               start: input(f, 'start') + ':00+05:00',
               price: Number(f.get('price')),
+              premiumPrice: f.get('premium') || null, vipPrice: f.get('vip') || null,
             },
             show ? 'PUT' : 'POST',
           ),
@@ -571,7 +578,7 @@ export function CinemaDesk({ global }: { global: boolean }) {
           Movie
           <select required name="movie" defaultValue={show?.movie_id}>
             {details.movies.map((m) => (
-              <option key={m.movie_id} value={m.movie_id}>
+              <option key={m.movie_id} value={m.movie_id} disabled={!m.enabled}>
                 {m.title} · {m.duration_min} min
               </option>
             ))}
@@ -595,10 +602,12 @@ export function CinemaDesk({ global }: { global: boolean }) {
             max="9999999999.99"
             step="0.01"
             name="price"
-            defaultValue={show?.price}
+            defaultValue={show?.price ?? 800}
           />
         </label>
-        <button>{show ? 'Update show' : 'Schedule show'}</button>
+        <label>Premium (PKR)<input type="number" name="premium" min="0" step=".01" defaultValue={show ? show.premium_price : 1200} placeholder="Standard rate" /></label>
+        <label>VIP (PKR)<input type="number" name="vip" min="0" step=".01" defaultValue={show ? show.vip_price : 1600} placeholder="Standard rate" /></label>
+        <button>{show ? 'Update show'  : 'Schedule show'}</button>
       </form>
     )
   }
@@ -761,13 +770,13 @@ export function CinemaDesk({ global }: { global: boolean }) {
                         <Admission branch={branch.branch_id} />
                       </details>
                       <details>
-                        <summary>Branch movie descriptions</summary>
+                        <summary>Branch listings and availability</summary>
                         {details.movies.map((m) => (
                           <form
                             className="cin-row"
                             key={m.movie_id}
                             onSubmit={submit((f) =>
-                              save('/movies/' + m.movie_id, { description: f.get('description') }, 'PUT'),
+                              save('/movies/' + m.movie_id, { description: f.get('description'), enabled: f.has('enabled') }, 'PUT'),
                             )}
                           >
                             <label>
@@ -779,7 +788,7 @@ export function CinemaDesk({ global }: { global: boolean }) {
                                 maxLength={4000}
                               />
                             </label>
-                            <button>Save description</button>
+                            <label>Available<input type="checkbox" name="enabled" defaultChecked={m.enabled} /></label><button>Save listing</button>
                           </form>
                         ))}
                       </details>

@@ -32,7 +32,12 @@ public class MovieRepository {
     ) {
         StringBuilder sql = new StringBuilder("""
             SELECT movie_id, title, description, duration_min, language, genre,
-                   trailer_url, status, poster_data IS NOT NULL AS poster_available
+                   trailer_url, status, poster_data IS NOT NULL AS poster_available, release_date, age_rating,
+              (SELECT count(*) FROM booking b JOIN screening s USING(screening_id)
+                WHERE s.movie_id=movie.movie_id AND b.status IN ('CONFIRMED','COMPLETED')) AS bookings,
+              (SELECT count(*) FROM booking b JOIN screening s USING(screening_id)
+                WHERE s.movie_id=movie.movie_id AND b.status IN ('CONFIRMED','COMPLETED')
+                  AND b.created_at>=now()-interval '7 days') AS recent_bookings
             FROM movie
             WHERE 1 = 1
             """);
@@ -61,7 +66,12 @@ public class MovieRepository {
     public Optional<MovieDetails> findMovie(long movieId, boolean includeInactive) {
         List<MovieDetails> movies = jdbcTemplate.query("""
             SELECT movie_id, title, description, duration_min, language, genre,
-                   trailer_url, status, poster_data IS NOT NULL AS poster_available
+                   trailer_url, status, poster_data IS NOT NULL AS poster_available, release_date, age_rating,
+              (SELECT count(*) FROM booking b JOIN screening s USING(screening_id)
+                WHERE s.movie_id=movie.movie_id AND b.status IN ('CONFIRMED','COMPLETED')) AS bookings,
+              (SELECT count(*) FROM booking b JOIN screening s USING(screening_id)
+                WHERE s.movie_id=movie.movie_id AND b.status IN ('CONFIRMED','COMPLETED')
+                  AND b.created_at>=now()-interval '7 days') AS recent_bookings
             FROM movie
             WHERE movie_id = ?
               AND (? OR status = 'ACTIVE')
@@ -201,7 +211,8 @@ public class MovieRepository {
             rs.getString("genre"),
             rs.getString("trailer_url"),
             rs.getString("status"),
-            rs.getBoolean("poster_available")
+            rs.getBoolean("poster_available"), rs.getObject("release_date",java.time.LocalDate.class),
+            rs.getString("age_rating"),rs.getLong("bookings"),rs.getLong("recent_bookings")
         );
     }
 

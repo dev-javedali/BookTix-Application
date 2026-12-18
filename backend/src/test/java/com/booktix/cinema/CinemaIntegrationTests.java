@@ -49,6 +49,48 @@ class CinemaIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired SessionService sessions;
     @Autowired ObjectMapper json;
+    @Autowired com.booktix.admin.OperationsService ops;
+
+    @Test
+    void branchReportsAreScopedAndPlatformMetricsRun() {
+        assertTrue(ops.dashboard(owner).containsKey("trend"));
+        assertTrue(ops.branchReport(staff,branch).containsKey("orders"));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.branchReport(staff,other));
+    }
+
+    @Test
+    void categoryPricesFollowTheActualSeats() {
+        long vip=service.seat(staff,branch,3,screen,new Seat("G1","VIP"));
+        long id=service.show(staff,branch,4,screen,null,
+            new Show(movie,start,new BigDecimal("800"),new BigDecimal("1200"),new BigDecimal("1600")));
+        var result=holds.create(customer(),id,List.of(seat,vip));
+        assertEquals(new BigDecimal("2400.00"),result.total());
+        assertEquals(2,holds.seats(id).size());
+    }
+
+    @Test
+    void demoDataIsIdempotentScopedAndUpcomingTitlesAreNotScheduled() throws Exception {
+        var digests=String.join(",","a".repeat(64),"b".repeat(64),"c".repeat(64),"d".repeat(64));
+        var demo=new com.booktix.dev.PortfolioSetup(db,digests);
+        demo.run(null);
+        Long before=db.queryForObject("SELECT count(*) FROM screening WHERE demo_slot IS NOT NULL",Long.class);
+        demo.run(null);
+        assertTrue(before>0);
+        assertEquals(before,db.queryForObject("SELECT count(*) FROM screening WHERE demo_slot IS NOT NULL",Long.class));
+        assertEquals(3,db.queryForObject("SELECT count(*) FROM cinema_branch WHERE portfolio_demo",Integer.class));
+        assertEquals(4,db.queryForObject("SELECT count(*) FROM admin WHERE demo_identity AND status='PENDING'",Integer.class));
+        assertEquals(3,db.queryForObject("""
+            SELECT count(*) FROM admin_assignment aa JOIN admin d ON d.account_id=aa.admin_id
+              JOIN cinema_branch b USING(branch_id) WHERE d.demo_identity AND b.portfolio_demo
+            """,Integer.class));
+        assertEquals(0,db.queryForObject("""
+            SELECT count(*) FROM screening s JOIN movie m USING(movie_id)
+            WHERE s.demo_slot IS NOT NULL AND m.release_date > (now() AT TIME ZONE 'Asia/Karachi')::date
+            """,Integer.class));
+        assertEquals(before*112,db.queryForObject("""
+            SELECT count(*) FROM screening_seat JOIN screening USING(screening_id) WHERE demo_slot IS NOT NULL
+            """,Long.class));
+    }
 
     private AccountPrincipal owner, staff;
     private long city, branch, other, screen, seat, movie;

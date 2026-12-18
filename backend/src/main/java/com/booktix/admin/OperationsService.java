@@ -26,7 +26,15 @@ public class OperationsService {
               (SELECT count(*) FROM booking WHERE status='CONFIRMED') AS confirmed_bookings,
               (SELECT coalesce(sum(amount),0) FROM payment WHERE status='SUCCESS') AS successful_payments,
               (SELECT count(*) FROM cinema_branch WHERE status='ACTIVE') AS active_branches,
-              (SELECT count(*) FROM account WHERE status='ACTIVE') AS active_accounts
+              (SELECT count(*) FROM account WHERE status='ACTIVE') AS active_accounts,
+              (SELECT count(*) FROM account WHERE role='CUSTOMER' AND status='ACTIVE') AS customers,
+              (SELECT count(*) FROM admin WHERE status='ACTIVE') AS administrators,
+              (SELECT count(*) FROM booking WHERE status='CANCELLED') AS cancellations,
+              (SELECT count(*) FROM city_transfer WHERE status='PENDING') AS pending_transfers,
+              (SELECT count(*) FROM support_ticket WHERE status='OPEN') AS open_tickets,
+              (SELECT coalesce(sum(amount),0) FROM refund WHERE status='SUCCESS') AS refunds,
+              (SELECT coalesce(sum(amount),0) FROM payment WHERE status='SUCCESS') -
+              (SELECT coalesce(sum(amount),0) FROM refund WHERE status='SUCCESS') AS net_revenue
             """);
         List<Map<String, Object>> branches = jdbc.queryForList("""
             SELECT b.branch_id,b.name,c.name AS city,b.status,
@@ -46,6 +54,11 @@ public class OperationsService {
             """);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totals", totals);
+        result.put("movies", performance(null));
+        result.put("trend",jdbc.queryForList("""
+            SELECT to_char(created_at AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD') AS label, count(*) AS count
+            FROM booking WHERE created_at>=now()-interval '30 days' GROUP BY 1 ORDER BY 1 DESC
+            """));
         result.put("branches", branches);
         result.put("service", serviceStatus());
         result.put("backup", backupStatus(actor));
@@ -71,7 +84,39 @@ public class OperationsService {
             FROM cinema_branch b JOIN city c USING(city_id)
             WHERE b.branch_id=?
             """, branchId);
-        return Map.of("branch", totals);
+        return Map.of("branch", totals, "movies",performance(branchId),
+            "summary",jdbc.queryForMap("""
+                WITH shows AS (SELECT s.* FROM screening s JOIN screen sc USING(screen_id) WHERE sc.branch_id=?)
+                SELECT (SELECT count(*) FROM shows WHERE starts_at>now() AND status IN ('ACTIVE','SCHEDULED')) AS upcoming,
+                  (SELECT count(*) FROM screening_seat JOIN shows USING(screening_id)
+                     WHERE starts_at>now() AND status IN ('ACTIVE','SCHEDULED') AND state='AVAILABLE') AS available,
+                  (SELECT count(*) FROM booking JOIN shows USING(screening_id) WHERE booking.status='CANCELLED') AS cancelled,
+                  (SELECT coalesce(sum(amount),0) FROM payment p JOIN booking USING(booking_id)
+                     JOIN shows USING(screening_id) WHERE p.status='SUCCESS'
+                     AND (recorded_at AT TIME ZONE 'Asia/Karachi')::date=(now() AT TIME ZONE 'Asia/Karachi')::date) AS today_pkr
+                """,branchId),
+            "orders",jdbc.queryForList("""
+                SELECT b.booking_id,m.title,b.total,b.status FROM booking b JOIN screening s USING(screening_id)
+                JOIN screen r USING(screen_id) JOIN movie m USING(movie_id)
+                WHERE r.branch_id=? ORDER BY b.created_at DESC LIMIT 25
+                """,branchId),
+            "scans",jdbc.queryForList("""
+                SELECT scan_id,result,scanned_at FROM admission_scan JOIN screening USING(screening_id)
+                JOIN screen USING(screen_id) WHERE branch_id=? ORDER BY scanned_at DESC LIMIT 20
+                """,branchId),
+            "activity",jdbc.queryForList("""
+                SELECT action,event_at FROM audit_event WHERE target_type='BRANCH' AND target_id=?
+                ORDER BY event_at DESC LIMIT 20
+                """,Long.toString(branchId)));
+    }
+
+    private List<Map<String,Object>> performance(Long branch) {
+        return jdbc.queryForList("""
+            SELECT m.title AS label,count(*) AS count FROM booking b JOIN screening s USING(screening_id)
+            JOIN screen r USING(screen_id) JOIN movie m USING(movie_id)
+            WHERE b.status IN ('CONFIRMED','COMPLETED') AND (?::bigint IS NULL OR r.branch_id=?)
+            GROUP BY m.movie_id,m.title ORDER BY count(*) DESC LIMIT 10
+            """,branch,branch);
     }
 
     @Transactional(readOnly = true)
