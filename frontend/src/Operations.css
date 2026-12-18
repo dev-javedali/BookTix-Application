@@ -1,0 +1,19 @@
+.operations { display: grid; gap: 1.25rem; }
+.operations section { border-top: 1px solid var(--line, #ddd); padding-top: 1rem; }
+.operations section h3 { margin: 0 0 .75rem; }
+.operations-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); gap: .75rem; }
+.operations-stat { display: grid; gap: .25rem; padding: .9rem; border: 1px solid var(--line, #ddd); border-radius: .75rem; }
+.operations-stat strong { font-size: 1.25rem; }
+.operations-stat span,.operations-audit span,.operations-table small { color: var(--muted, #666); font-size: .85rem; text-transform: capitalize; }
+.operations-table-wrap { overflow-x: auto; }
+.operations-table { width: 100%; border-collapse: collapse; min-width: 620px; }
+.operations-table th,.operations-table td { text-align: left; padding: .65rem; border-bottom: 1px solid var(--line, #ddd); }
+.operations-table small { display: block; }
+.operations-audit { display: grid; gap: .2rem; padding: .65rem 0; border-bottom: 1px solid var(--line, #ddd); }
+.operations-audit p { margin: .2rem 0; }
+.operations label { display: grid; gap: .35rem; margin: .6rem 0; }
+.operations input { width: 100%; max-width: 34rem; padding: .65rem; border: 1px solid var(--line, #bbb); border-radius: .5rem; }
+.operations-branch-form { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; }
+.operations-branch-form label { min-width: 12rem; }
+
+.service-notice { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; padding: .9rem 1rem; border: 1px solid #b7791f; border-radius: .75rem; background: #fff8e6; color: #704b12; }

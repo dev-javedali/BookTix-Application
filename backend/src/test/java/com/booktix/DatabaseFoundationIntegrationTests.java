@@ -80,7 +80,7 @@ class DatabaseFoundationIntegrationTests {
 
     @Test
     void schemaAndJpaValidationConfigurationAreCorrect() {
-        assertEquals(40, jdbcTemplate.queryForObject("""
+        assertEquals(41, jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM information_schema.tables
             WHERE table_schema = 'public'
@@ -94,14 +94,14 @@ class DatabaseFoundationIntegrationTests {
 
     @Test
     void databaseHasExpectedConstraintIdentityAndTriggerCounts() {
-        assertEquals(71, jdbcTemplate.queryForObject("""
+        assertEquals(72, jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM pg_constraint
             WHERE connamespace = 'public'::regnamespace
               AND contype = 'f'
               AND conrelid <> 'public.flyway_schema_history'::regclass
             """, Integer.class));
-        assertEquals(172, jdbcTemplate.queryForObject("""
+        assertEquals(178, jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM pg_constraint
             WHERE connamespace = 'public'::regnamespace

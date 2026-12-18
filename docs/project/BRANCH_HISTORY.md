@@ -7,13 +7,18 @@ It records branch purpose, commits, pull requests and integration status.
 
 | Branch | Purpose | Key Commit | Pull Request | Merge Commit | Status |
 |---|---|---|---|---|---|
-| main | Permanent stable project branch | - | - | c59f4f6 | Active |
+| main | Permanent stable project branch | - | - | 3b71f6d | Active |
 | chore/project-setup | B05 - Project Setup and CI | 7720282 | #1 | 5ef1950 | Merged |
 | docs/architecture-decisions | Architecture documentation and policy decisions | 6178fa4 | #2 | c028870 | Merged |
 | feat/database-foundation | B06 - PostgreSQL Database Foundation | b722dbc | #3 | 4c88335 | Merged |
 | feat/M01-identity-and-access | M01 - Identity and Access | bc85538 | #4 | 4c7a014 | Merged |
 | feat/M02-movie-catalogue | M02 - Movie Catalogue Foundation | e938f4e | #5 | c40a61f | Merged |
 | feat/M03-cinema-management | M03 - Cinema Management and Scheduling | dbdfed1 | #6 | c59f4f6 | Merged |
+| feat/M04-seat-selection-and-holds | M04 - Seat Selection and Holds | a12834f | #7 | 1b0041c | Merged |
+| feat/M05-booking-and-simulated-payment | M05 - Booking and Simulated Payment Checkout | d6d58bf | #16 | 81fd852 | Merged |
+| feat/M06-M07-booking-history-tickets-admission | M06-M07 - Booking History, QR/PDF Tickets and Admission | d8b0cd2 | #17 | 24ab224 | Merged |
+| feat/M08-M11-booking-changes-support-reviews | M08-M11 - Booking Changes, City Transfer, Support and Reviews | 7df263e | #18 | 3b71f6d | Merged |
+| feat/M12-M13-analytics-maintenance-recovery | M12-M13 - Operations, Analytics, Maintenance and Recovery | - | - | - | In progress |
 
 ## Completed Branch Records
 
@@ -115,6 +120,48 @@ It records branch purpose, commits, pull requests and integration status.
 - Correction CI: run 50170160307 passed Backend Build and Tests and Frontend Build and Lint.
 - Post-merge main CI: run 50170568035 passed Backend Build and Tests and Frontend Build and Lint on commit a9295bda6967ce8dcaea55250673679cb53688d9.
 - Independent QA retest: pending isolated QA environment and evidence.
+
+### M05 - Booking and Simulated Payment Checkout
+
+- Branch: feat/M05-booking-and-simulated-payment
+- Feature head: d6d58bfa4098c0bce5272fa8a198cacb3f20b0f4
+- Pull Request: [#16](https://github.com/dev-javedali/BookTix-Application/pull/16)
+- Merge commit: 81fd8525c9a8223e2c3ebe86122aa93a2675eb45
+- Merged: 2026-12-17
+- Status: Successfully merged into main.
+- Verification recorded in PR: 74 backend tests, frontend lint/build, concurrent payment protection, payment failure/retry, hold expiry/showtime cutoff, and GitHub Actions CI passed.
+- Scope: transactional checkout, simulated payment, idempotency, server-side pricing/availability validation, cancellation policy snapshots, interrupted payment recovery and Flyway V6.
+
+### M06-M07 - Booking History, Tickets and Admission
+
+- Branch: feat/M06-M07-booking-history-tickets-admission
+- Feature head: d8b0cd2102dd183e6fe86f01938679172e028045
+- Pull Request: [#17](https://github.com/dev-javedali/BookTix-Application/pull/17)
+- Merge commit: 24ab224584cb491ab6610fe56bdc977ed6d73dbe
+- Merged: 2026-12-18
+- Status: Successfully merged into main.
+- Verification recorded in PR: 81 backend tests, frontend build/lint and GitHub Actions CI passed.
+- Scope: customer booking history, per-seat QR and PDF tickets, admission verification, duplicate scan prevention and audit logging.
+
+### M08-M11 - Booking Changes, City Transfer, Support and Reviews
+
+- Branch: feat/M08-M11-booking-changes-support-reviews
+- Feature head: 7df263e2537f56a9c1ce956bc57250817488fa34
+- Pull Request: [#18](https://github.com/dev-javedali/BookTix-Application/pull/18)
+- Merge commit: 3b71f6d1594642c380f3fdf05dffcc879372b3b7
+- Merged: 2026-12-18
+- Status: Successfully merged into main.
+- Verification recorded in PR: 99 backend tests, frontend build/lint and GitHub Actions CI passed.
+- Scope: booking cancellation and simulated refunds, city transfer requests/approvals/settlement, support tickets, in-app notifications, movie ratings/reviews/reporting/moderation and Flyway V7.
+
+### M12-M13 - Operations, Analytics, Maintenance and Recovery
+
+- Branch: feat/M12-M13-analytics-maintenance-recovery
+- Base: main at 3b71f6d1594642c380f3fdf05dffcc879372b3b7
+- Scope: M12 operations/analytics/audit/maintenance controls and M13 daily/pre-migration backups, integrity checks, isolated recovery and retention.
+- Requirements: FR-07.05–06, FR-08.04–06 and FR-09.01–05.
+- Status: In progress. No implementation commit or pull request yet.
+- Note: this branch was present at the same commit as main when work resumed; implementation starts from the verified main baseline.
 
 ## Branch Management Policy
 

@@ -10,6 +10,7 @@ import type { AccountProfile, ActiveSession, BranchInfo, LoginResult } from './a
 import MovieCatalogue from './MovieCatalogue'
 import './App.css'
 import { CinemaDesk, Invitation, Showtimes } from './Cinema'
+import { OperationsDesk, ServiceNotice } from './Operations'
 
 type AuthMode = 'customer' | 'admin'
 type AppSection = 'catalogue' | 'account'
@@ -302,6 +303,7 @@ function App() {
         )}
       </header>
 
+      <ServiceNotice />
       <div className="content">
         <div className="intro">
           <p className="eyebrow">{activeSection === 'catalogue' ? 'BOOKTIX MOVIE CATALOGUE' : 'YOUR ACCOUNT, YOUR TICKETS'}</p>
@@ -528,6 +530,7 @@ function App() {
         {activeSection === 'account'
           && (account?.role === 'BRANCH_ADMIN' || account?.role === 'SUPER_ADMIN') && (
           <section className="dashboard" aria-label="Administrator account">
+            <OperationsDesk role={account.role} />
             {account.role === 'SUPER_ADMIN' && <MonitoringDesk />}
             <CinemaDesk key={account.accountId} global={account.role === 'SUPER_ADMIN'} />
             <article className="panel">
