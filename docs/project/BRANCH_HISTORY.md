@@ -135,3 +135,15 @@ It records branch purpose, commits, pull requests and integration status.
 - DEV issue: [#15](https://github.com/dev-javedali/BookTix-Application/issues/15)
 - Scope: FR-03.01–FR-03.03; 600-second deadline, atomic replacement, earlier show-start expiry, concurrency and customer UI countdown.
 - PR: not created; project owner creates PR after CI and review readiness.
+
+### M05 — Seat Holds verification update (2026-12-18)
+
+- Branch: `feature/seat-holds`
+- Verified head: `ae6f69996b4179aaa4db7a8ec8154b15fa3f4a81`
+- Latest DEV CI: [Run #173](https://github.com/dev-javedali/BookTix-Application/actions/runs/50197478513) — **passed**.
+- Backend: 76 tests passed, 0 failures, 0 errors, 0 skipped.
+- Frontend: lint and production build passed.
+- Correction: blocked seats remain visible as `BLOCKED`; inactive seats are rejected by hold creation. Regression assertions and implementation notes now match this behavior.
+- PR: not created; project owner retains PR creation.
+- Integration note: this branch is 23 commits ahead and 54 commits behind current `main`; synchronize/rebase against the current mainline before proposing a merge. Passing branch CI does not certify merge readiness against current main.
+- QA: independent QA retest remains pending until the exact DEV revision is integrated and handed over.
