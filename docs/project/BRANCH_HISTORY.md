@@ -15,7 +15,7 @@ It records branch purpose, commits, pull requests and integration status.
 | feat/M02-movie-catalogue | M02 - Movie Catalogue Foundation | e938f4e | #5 | c40a61f | Merged |
 | feat/M03-cinema-management | M03 - Cinema Management and Scheduling | dbdfed1 | #6 | c59f4f6 | Merged |
 | feat/M04-seat-selection-and-holds | M04 - Seat Selection and Holds | a12834f | #7 | 1b0041c | Merged |
-| feature/seat-holds | M05 - 10-minute seat holds, atomic replacement and show-start expiry | 6c76d03 | #20 | — | In progress |
+| feature/seat-holds | M05 - 10-minute seat holds, atomic replacement and show-start expiry | 6c76d03 | [#20](https://github.com/dev-javedali/BookTix-Application/pull/20) | 1c06058 | Merged |
 | feat/M05-booking-and-simulated-payment | M05 - Booking and Simulated Payment Checkout | d6d58bf | #16 | 81fd852 | Merged |
 | feat/M06-M07-booking-history-tickets-admission | M06-M07 - Booking History, QR/PDF Tickets and Admission | d8b0cd2 | #17 | 24ab224 | Merged |
 | feat/M08-M11-booking-changes-support-reviews | M08-M11 - Booking Changes, City Transfer, Support and Reviews | 7df263e | #18 | 3b71f6d | Merged |
@@ -182,7 +182,12 @@ It records branch purpose, commits, pull requests and integration status.
 
 - Branch: `feature/seat-holds`
 - Pull Request: [#20](https://github.com/dev-javedali/BookTix-Application/pull/20)
+- Feature commit recorded in branch register: `6c76d03`
+- Merge commit: `1c060581d2152633526dc63a9d24816473aeec7e`
+- Target: `main`
+- Merged: 2026-12-18
+- Status: Successfully merged into `main`.
 - Scope: 600-second hold deadline, expiry capped at show start, atomic seat replacement without resetting the deadline, inactive-seat protection, customer ownership and countdown UI.
-- Integration: synchronized with the current `main` baseline while preserving M06–M13 implementation and tests.
-- Previous verified revision: `ae6f69996b4179aaa4db7a8ec8154b15fa3f4a81`; CI Run #173 passed (76 backend tests, frontend lint and production build).
-- Status: conflict-resolution merge commit prepared; integrated CI and independent QA retest required before merge approval.
+- Integration: PR #20 merged after resolving conflicts in `CinemaIntegrationTests.java`, this branch history, and `Cinema.tsx`.
+- Verification: GitHub Actions workflow run [#177](https://github.com/dev-javedali/BookTix-Application/actions/runs/50198611307) completed successfully on the merge commit (`1c060581d2152633526dc63a9d24816473aeec7e`).
+- Independent QA retest: tracked separately in the Quality Assurance repository; this application branch-history record does not claim QA sign-off.
