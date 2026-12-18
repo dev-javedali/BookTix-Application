@@ -48,6 +48,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
         HttpSecurity http,
         ActiveSessionFilter activeSessionFilter,
+        MaintenanceModeFilter maintenanceModeFilter,
         ObjectMapper objectMapper,
         CsrfTokenRepository csrfTokenRepository
     ) throws Exception {
