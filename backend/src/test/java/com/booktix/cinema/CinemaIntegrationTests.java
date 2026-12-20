@@ -78,6 +78,9 @@ class CinemaIntegrationTests {
         assertTrue(ops.dashboard(owner).containsKey("trend"));
         assertTrue(ops.branchReport(staff,branch).containsKey("orders"));
         assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.branchReport(staff,other));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.dashboard(staff));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.audit(staff,100));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.backupStatus(staff));
     }
 
     @Test
