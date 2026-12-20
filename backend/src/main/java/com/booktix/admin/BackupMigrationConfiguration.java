@@ -120,7 +120,7 @@ public class BackupMigrationConfiguration implements Callback {
                 }
                 if (dump.waitFor() != 0) throw new IllegalStateException("pg_dump failed.");
                 restrictFile(temporary);
-                verifyArchive(temporary, key, host, port);
+                verifyArchive(temporary, key);
                 Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                 try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE backup SET storage_ref=?,result='SUCCESS',verified_at=now(),
@@ -150,10 +150,10 @@ public class BackupMigrationConfiguration implements Callback {
         }
     }
 
-    private void verifyArchive(Path file, byte[] key, String host, String port) throws Exception {
-        ProcessBuilder builder = new ProcessBuilder(pgRestore, "--list", "--host", host,
-            "--port", port, "--username", user, "-");
-        builder.environment().put("PGPASSWORD", password);
+    private void verifyArchive(Path file, byte[] key) throws Exception {
+        // --list inspects the custom archive locally; it does not connect to PostgreSQL.
+        // Avoid passing database connection details to the verifier.
+        ProcessBuilder builder = new ProcessBuilder(pgRestore, "--list", "-");
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         Process verifier = builder.start();
