@@ -114,6 +114,8 @@ public class DemoAdminBootstrap implements ApplicationRunner {
             throw new IllegalStateException("Configure exactly four BookTix demo administrator accounts");
         }
         Set<String> emails = new HashSet<>();
+        Set<String> passwords = new HashSet<>();
+        Set<String> authenticatorSecrets = new HashSet<>();
         for (AdminSeed seed : seeds) {
             String normalized = AccountService.normalizeEmail(seed.email());
             if (!EXPECTED_EMAILS.contains(normalized) || !emails.add(normalized)) {
@@ -123,11 +125,14 @@ public class DemoAdminBootstrap implements ApplicationRunner {
                 throw new IllegalStateException("Demo admin role must be BRANCH_ADMIN or SUPER_ADMIN");
             }
             if (seed.password().length() < 12
-                    || seed.password().getBytes(StandardCharsets.UTF_8).length > 72) {
-                throw new IllegalStateException("Each demo admin password must be 12-72 UTF-8 bytes");
+                    || seed.password().getBytes(StandardCharsets.UTF_8).length > 72
+                    || !passwords.add(seed.password())) {
+                throw new IllegalStateException("Each demo admin requires a distinct 12-72 byte password");
             }
-            if (seed.totpSecret().isBlank()) {
-                throw new IllegalStateException("Every demo admin requires a unique authenticator secret");
+            String normalizedSecret = seed.totpSecret().replace("=", "").replaceAll("\\s", "")
+                .toUpperCase(java.util.Locale.ROOT);
+            if (normalizedSecret.isBlank() || !authenticatorSecrets.add(normalizedSecret)) {
+                throw new IllegalStateException("Every demo admin requires a distinct authenticator secret");
             }
         }
         if (!emails.equals(new HashSet<>(EXPECTED_EMAILS))) {
