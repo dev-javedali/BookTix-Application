@@ -153,6 +153,19 @@ class DemoAdminBootstrapIntegrationTests {
             IllegalStateException.class,
             () -> invalid.run(new DefaultApplicationArguments()));
 
+        List<Seed> sharedAuthenticatorSeeds = SEEDS.stream()
+            .map(seed -> new Seed(seed.email(), seed.password(), seed.role(), seed.branch(), SUPER_TOTP))
+            .toList();
+        String sharedAuthenticatorAccounts = sharedAuthenticatorSeeds.stream()
+            .map(DemoAdminBootstrapIntegrationTests::accountRecord)
+            .collect(java.util.stream.Collectors.joining(";"));
+        DemoAdminBootstrap sharedAuthenticator = new DemoAdminBootstrap(
+            jdbcTemplate, passwordEncoder, secondFactorService,
+            true, sharedAuthenticatorAccounts, "", "", "BRANCH_ADMIN", "", "");
+        org.junit.jupiter.api.Assertions.assertThrows(
+            IllegalStateException.class,
+            () -> sharedAuthenticator.run(new DefaultApplicationArguments()));
+
         Integer count = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM account WHERE email_key IN (?,?,?,?)",
             Integer.class,
