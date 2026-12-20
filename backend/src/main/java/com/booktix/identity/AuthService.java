@@ -26,6 +26,8 @@ public class AuthService {
     private static final String PENDING_ADMIN_ATTEMPTS = "BOOKTIX_PENDING_ADMIN_ATTEMPTS";
     private static final int MAX_SECOND_FACTOR_ATTEMPTS = 5;
 
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+    private final org.springframework.security.crypto.password.PasswordEncoder encoder;
     private final AuthenticationManager authenticationManager;
     private final AccountUserDetailsService userDetailsService;
     private final AccountService accountService;
@@ -34,6 +36,8 @@ public class AuthService {
     private final CsrfTokenRepository csrfTokenRepository;
 
     public AuthService(
+        org.springframework.jdbc.core.JdbcTemplate db,
+        org.springframework.security.crypto.password.PasswordEncoder encoder,
         AuthenticationManager authenticationManager,
         AccountUserDetailsService userDetailsService,
         AccountService accountService,
@@ -41,6 +45,8 @@ public class AuthService {
         AdminSecondFactorService secondFactorService,
         CsrfTokenRepository csrfTokenRepository
     ) {
+        this.db = db;
+        this.encoder = encoder;
         this.authenticationManager = authenticationManager;
         this.userDetailsService = userDetailsService;
         this.accountService = accountService;
@@ -51,13 +57,18 @@ public class AuthService {
 
     public LoginResult login(
         String email,
-        String password,
+        String password, boolean staff,
         HttpServletRequest request,
         HttpServletResponse response
     ) {
         if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
             throw new InvalidCredentialsException();
         }
+        String key = email.trim().toLowerCase(Locale.ROOT);
+        if (Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS(SELECT FROM account WHERE email_key=? AND failed_logins>=5
+              AND failure_window > now()-interval '15 minutes')
+            """, Boolean.class, key))) throw new InvalidCredentialsException();
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
@@ -65,10 +76,23 @@ public class AuthService {
                     email.trim().toLowerCase(Locale.ROOT),
                     password));
         } catch (org.springframework.security.core.AuthenticationException ex) {
+            db.update("""
+                UPDATE account SET failed_logins=CASE WHEN failure_window>now()-interval '15 minutes'
+                    THEN failed_logins+1 ELSE 1 END,
+                  failure_window=CASE WHEN failure_window>now()-interval '15 minutes' THEN failure_window ELSE now() END
+                WHERE email_key=? AND status='ACTIVE'
+                """, key);
             throw new InvalidCredentialsException();
         }
 
         AccountPrincipal principal = (AccountPrincipal) authentication.getPrincipal();
+        if (staff == "CUSTOMER".equals(principal.role())) throw new InvalidCredentialsException();
+        String previous = principal.passwordHash();
+        String upgraded = encoder.upgradeEncoding(previous) ? encoder.encode(password) : previous;
+        if (db.update("""
+            UPDATE account SET failed_logins=0,failure_window=NULL,password_hash=?
+            WHERE account_id=? AND password_hash=? AND status='ACTIVE'
+            """, upgraded, principal.accountId(), previous) != 1) throw new InvalidCredentialsException();
         if ("CUSTOMER".equals(principal.role())) {
             return completeLogin(principal, authentication, request, response);
         }

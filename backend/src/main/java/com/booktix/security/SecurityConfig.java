@@ -13,7 +13,9 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
@@ -26,7 +28,9 @@ public class SecurityConfig {
 
     @Bean
     PasswordEncoder passwordEncoder() {
-        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+        return new DelegatingPasswordEncoder("argon2id", java.util.Map.of(
+            "argon2id", new Argon2PasswordEncoder(16, 32, 1, 19456, 2),
+            "bcrypt", new BCryptPasswordEncoder()));
     }
 
     @Bean
@@ -64,8 +68,8 @@ public class SecurityConfig {
                     "/api/v1/auth/csrf",
                     "/api/v1/auth/branch-invitations/accept",
                     "/api/v1/showtimes", "/api/v1/showtimes/*/seats",
-                    "/api/v1/auth/register",
-                    "/api/v1/auth/login",
+                    "/api/v1/auth/register", "/api/v1/auth/email/request", "/api/v1/auth/email/complete",
+                    "/api/v1/auth/login", "/api/v1/auth/staff/login",
                     "/api/v1/auth/totp/verify",
                     "/api/v1/auth/recovery/verify",
                     "/api/v1/service-status"

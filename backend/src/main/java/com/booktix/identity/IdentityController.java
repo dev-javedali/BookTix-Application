@@ -44,14 +44,14 @@ public class IdentityController {
             ApiResponse.ok("Account created", accountService.register(request)));
     }
 
-    @PostMapping("/login")
+    @PostMapping({"/login", "/staff/login"})
     public ApiResponse<LoginResult> login(
         @Valid @RequestBody LoginRequest request,
         HttpServletRequest servletRequest,
         HttpServletResponse servletResponse
     ) {
         return ApiResponse.ok("Sign-in request processed",
-            authService.login(request.email(), request.password(), servletRequest, servletResponse));
+            authService.login(request.email(), request.password(), servletRequest.getRequestURI().endsWith("/staff/login"), servletRequest, servletResponse));
     }
 
     @PostMapping("/totp/verify")

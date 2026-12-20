@@ -137,7 +137,7 @@ public class CinemaService {
                 "movies",
                         db.queryForList(
                                 """
-                                SELECT m.movie_id,m.title,m.duration_min,coalesce(b.description,m.description) AS description
+                                SELECT m.movie_id,m.title,m.duration_min,coalesce(b.enabled,true) AS enabled,coalesce(b.description,m.description) AS description
                                 FROM movie m LEFT JOIN branch_movie b ON b.movie_id=m.movie_id AND b.branch_id=?
                                 WHERE m.status='ACTIVE' ORDER BY m.title
                                 """,
@@ -156,7 +156,7 @@ public class CinemaService {
                 "shows",
                         db.queryForList(
                                 """
-                                SELECT s.screening_id,s.screen_id,s.movie_id,m.title,s.price,
+                                SELECT s.screening_id,s.screen_id,s.movie_id,m.title,s.price,s.vip_price,s.premium_price,
                                     to_char(s.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS start
                                 FROM screening s JOIN screen r USING(screen_id) JOIN movie m USING(movie_id)
                                 WHERE r.branch_id=? AND s.status='SCHEDULED' AND s.starts_at>now() ORDER BY s.starts_at
@@ -298,6 +298,13 @@ public class CinemaService {
                                 movie)
                         == 1,
                 "Select an active movie");
+        if(input.enabled()!=null) {
+            if(!input.enabled()) check(db.queryForList("""
+                SELECT 1 FROM screening s JOIN screen r USING(screen_id)
+                WHERE r.branch_id=? AND s.movie_id=? AND s.status IN ('ACTIVE','SCHEDULED') AND s.ends_at>now()
+                """,branch,movie).isEmpty(),"Cancel upcoming screenings before disabling this listing");
+            db.update("UPDATE branch_movie SET enabled=? WHERE branch_id=? AND movie_id=?",input.enabled(),branch,movie);
+        }
         return audit(actor, "EDIT_MOVIE_" + movie, "BRANCH", branch);
     }
 
@@ -401,26 +408,29 @@ public class CinemaService {
         var durations =
                 db.queryForList(
                         """
-                        SELECT duration_min FROM movie WHERE movie_id=? AND status='ACTIVE' AND ?::timestamptz>now() FOR UPDATE
+                        SELECT duration_min FROM movie WHERE movie_id=? AND status='ACTIVE' AND ?::timestamptz>now()
+                        AND (release_date IS NULL OR release_date <= (now() AT TIME ZONE 'Asia/Karachi')::date)
+                        AND NOT EXISTS(SELECT FROM branch_movie bm WHERE bm.branch_id=? AND bm.movie_id=movie.movie_id AND NOT bm.enabled)
+                        FOR UPDATE
                         """,
                         Integer.class,
                         input.movie(),
-                        input.start());
+                        input.start(),branch);
         check(!durations.isEmpty(), "Select an active movie and a future start time");
         var end = input.start().plusMinutes(durations.getFirst());
         if (id == null) {
             long created =
                     db.queryForObject(
                             """
-                            INSERT INTO screening(movie_id,screen_id,starts_at,ends_at,price)
-                            VALUES (?,?,?,?,?) RETURNING screening_id
+                            INSERT INTO screening(movie_id,screen_id,starts_at,ends_at,price,premium_price,vip_price)
+                            VALUES (?,?,?,?,?,?,?) RETURNING screening_id
                             """,
                             Long.class,
                             input.movie(),
                             screen,
                             input.start(),
                             end,
-                            input.price());
+                            input.price(),input.premiumPrice(),input.vipPrice());
             check(
                     db.update(
                                     """
@@ -456,12 +466,12 @@ public class CinemaService {
                                 .isEmpty(),
                 "Screening has reservations or booking history");
         db.update(
-                "UPDATE screening SET movie_id=?,starts_at=?,ends_at=?,price=? WHERE"
+                "UPDATE screening SET movie_id=?,starts_at=?,ends_at=?,price=?,premium_price=?,vip_price=? WHERE"
                     + " screening_id=?",
                 input.movie(),
                 input.start(),
                 end,
-                input.price(),
+                input.price(),input.premiumPrice(),input.vipPrice(),
                 id);
         return audit(actor, "RESCHEDULE", "SCREENING", id);
     }

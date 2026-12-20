@@ -28,7 +28,7 @@ public class SeatHoldService {
     public List<Map<String,Object>> seats(long screeningId) {
         expire(screeningId);
         return db.queryForList("""
-            SELECT seat.seat_id, seat.label, seat.seat_type, inventory.state
+            SELECT seat.seat_id, seat.label, seat.seat_type, inventory.state, seat_price(show,seat) AS price
             FROM screening_seat inventory
             JOIN seat ON seat.seat_id=inventory.seat_id AND seat.screen_id=inventory.screen_id
             JOIN screening show ON show.screening_id=inventory.screening_id
@@ -90,8 +90,8 @@ public class SeatHoldService {
         if (generated==null) throw new IllegalStateException("Could not create seat hold.");
         long holdId=generated.longValue();
         for (Long id:ids) {
-            db.update("INSERT INTO hold_line(hold_id,screening_id,screen_id,seat_id,price,status) VALUES (?,?,?,?,?,'ACTIVE')",
-                holdId,screeningId,show.screenId(),id,show.price());
+            db.update("INSERT INTO hold_line(hold_id,screening_id,screen_id,seat_id,price,status) SELECT ?,?,?,?,seat_price(s,a),'ACTIVE' FROM screening s JOIN seat a USING(screen_id) WHERE s.screening_id=? AND a.seat_id=?",
+                holdId,screeningId,show.screenId(),id,screeningId,id);
             if (db.update("UPDATE screening_seat SET state='HELD' WHERE screening_id=? AND seat_id=? AND state='AVAILABLE'",
                 screeningId,id)!=1) throw new ResponseStatusException(CONFLICT,"A selected seat was just taken.");
         }
@@ -99,7 +99,7 @@ public class SeatHoldService {
             "SELECT seat.label FROM hold_line line JOIN seat ON seat.seat_id=line.seat_id WHERE line.hold_id=? ORDER BY seat.label",
             String.class,holdId);
         List<Long> seatIds=db.queryForList("SELECT seat_id FROM hold_line WHERE hold_id=? AND status='ACTIVE' ORDER BY seat_id",Long.class,holdId);
-        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds,false);
+        return new HoldResult(holdId,expiry,db.queryForObject("SELECT sum(price) FROM hold_line WHERE hold_id=? AND status='ACTIVE'",BigDecimal.class,holdId),labels,seatIds,false);
     }
 
     @Transactional
@@ -194,8 +194,8 @@ public class SeatHoldService {
         }
         for (Long newSeat:ids) {
             if (currentSet.contains(newSeat)) continue;
-            db.update("INSERT INTO hold_line(hold_id,screening_id,screen_id,seat_id,price,status) VALUES (?,?,?,?,?,'ACTIVE')",
-                holdId,screeningId,show.screenId(),newSeat,show.price());
+            db.update("INSERT INTO hold_line(hold_id,screening_id,screen_id,seat_id,price,status) SELECT ?,?,?,?,seat_price(s,a),'ACTIVE' FROM screening s JOIN seat a USING(screen_id) WHERE s.screening_id=? AND a.seat_id=?",
+                holdId,screeningId,show.screenId(),newSeat,screeningId,newSeat);
             if (db.update("UPDATE screening_seat SET state='HELD' WHERE screening_id=? AND seat_id=? AND state='AVAILABLE'",
                 screeningId,newSeat)!=1)
                 throw new ResponseStatusException(CONFLICT,"A selected seat was just taken.");
@@ -205,7 +205,7 @@ public class SeatHoldService {
             +"WHERE line.hold_id=? AND line.status='ACTIVE' ORDER BY seat.label",String.class,holdId);
         List<Long> seatIds=db.queryForList(
             "SELECT seat_id FROM hold_line WHERE hold_id=? AND status='ACTIVE' ORDER BY seat_id",Long.class,holdId);
-        return new HoldResult(holdId,expiry,show.price().multiply(BigDecimal.valueOf(labels.size())),labels,seatIds,false);
+        return new HoldResult(holdId,expiry,db.queryForObject("SELECT sum(price) FROM hold_line WHERE hold_id=? AND status='ACTIVE'",BigDecimal.class,holdId),labels,seatIds,false);
     }
 
     private void expireHold(long holdId) {

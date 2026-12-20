@@ -120,7 +120,7 @@ public class BackupMigrationConfiguration implements Callback {
                 }
                 if (dump.waitFor() != 0) throw new IllegalStateException("pg_dump failed.");
                 restrictFile(temporary);
-                verifyArchive(temporary, key, host, port);
+                verifyArchive(temporary, key);
                 Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                 try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE backup SET storage_ref=?,result='SUCCESS',verified_at=now(),
@@ -150,12 +150,12 @@ public class BackupMigrationConfiguration implements Callback {
         }
     }
 
-    private void verifyArchive(Path file, byte[] key, String host, String port) throws Exception {
-        ProcessBuilder builder = new ProcessBuilder(pgRestore, "--list", "--host", host,
-            "--port", port, "--username", user, "-");
-        builder.environment().put("PGPASSWORD", password);
+    private void verifyArchive(Path file, byte[] key) throws Exception {
+        // With no archive filename, pg_restore reads the archive from standard input.
+        // A literal "-" is not the documented stdin form for the input archive.
+        ProcessBuilder builder = new ProcessBuilder(pgRestore, "--list");
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         Process verifier = builder.start();
         try (var input = Files.newInputStream(file)) {
             byte[] nonce = input.readNBytes(NONCE_BYTES);
@@ -167,7 +167,8 @@ public class BackupMigrationConfiguration implements Callback {
                 decrypted.transferTo(target);
             }
         }
-        if (verifier.waitFor() != 0) throw new IllegalStateException("Backup archive verification failed.");
+        int exitCode = verifier.waitFor();
+        if (exitCode != 0) throw new IllegalStateException("Backup archive verification failed (pg_restore exit code " + exitCode + ").");
     }
 
     private void restrictFile(Path file) throws Exception {

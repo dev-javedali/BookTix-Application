@@ -58,7 +58,7 @@ public final class IdentityDtos {
         String email,
         String role,
         String fullName,
-        String phone
+        String phone, boolean emailVerified
     ) {
     }
 

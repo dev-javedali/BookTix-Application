@@ -38,7 +38,7 @@ public final class MovieDtos {
         String genre,
         String trailerUrl,
         String status,
-        boolean posterAvailable
+        boolean posterAvailable, java.time.LocalDate releaseDate, String ageRating, long bookings, long recentBookings
     ) {
     }
 

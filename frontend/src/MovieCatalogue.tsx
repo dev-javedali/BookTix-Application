@@ -4,7 +4,7 @@ import type { FormEvent } from 'react'
 import { ApiError, apiRequest } from './api'
 import type { AccountProfile, Movie } from './api'
 import './MovieCatalogue.css'
-import { artwork, showLink } from './artwork'
+import { artwork, showLink, upcoming } from './artwork'
 import { Spotlight } from './Spotlight'
 
 interface MovieCatalogueProps {
@@ -44,6 +44,16 @@ const EMPTY_MOVIE_FORM: MovieForm = {
 }
 
 export default function MovieCatalogue({ account }: MovieCatalogueProps) {
+  const [city, setCity] = useState('')
+  const [view, setView] = useState('All movies')
+  const [calendar, setCalendar] = useState<{movie_id:number;city:string;branch:string;day:string;time:string}[]>([])
+  const [calendarError, setCalendarError] = useState(false)
+  useEffect(()=>{
+    let active = true
+    apiRequest<typeof calendar>('/api/v1/movies/schedule').then(data=>{ if(active) setCalendar(data) })
+      .catch(()=>{if(active) setCalendarError(true)})
+    return ()=>{active=false}
+  },[])
   const isSuperAdmin = account?.role === 'SUPER_ADMIN'
   const [movies, setMovies] = useState<Movie[]>([])
   const [genres, setGenres] = useState<string[]>([])
@@ -115,6 +125,8 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
   }
 
   async function clearFilters() {
+    setView('All movies')
+    setCity('')
     setFilters(EMPTY_FILTERS)
     await loadMovies(EMPTY_FILTERS)
   }
@@ -274,9 +286,21 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
     }
   }
 
+  const sessions = (movie:Movie) => calendar.filter(s=>s.movie_id===movie.movieId && (!city||s.city===city))
+  const link = (movie: Movie) => showLink(movie.title,city,sessions(movie)[0]?.day)
+  const visible = movies.filter(m=>{
+    if (view==='Upcoming') return upcoming(m)
+    if (city && sessions(m).length===0) return false
+    if (view==='Trending') return m.recentBookings>0
+    if (view==='Popular') return m.bookings>0
+    if (view==='Now showing') return sessions(m).length>0
+    return true
+  })
+  if(view==='Trending') visible.sort((a,b)=>b.recentBookings-a.recentBookings)
+  if(view==='Popular') visible.sort((a,b)=>b.bookings-a.bookings)
   return (
     <section className="catalogue" aria-label="Movie catalogue">
-      {!isSuperAdmin && !selectedMovie && <Spotlight movies={movies} details={showDetails} />}
+      {!isSuperAdmin && !selectedMovie && <Spotlight movies={visible} details={showDetails} link={link} />}
       {isSuperAdmin && <div className="catalogue-heading">
         <div>
           <p className="eyebrow">{isSuperAdmin ? 'CATALOGUE ADMINISTRATION' : 'NOW IN THE CATALOGUE'}</p>
@@ -361,7 +385,18 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
         </article>
       )}
 
-      {!selectedMovie && <h2 id="collection">Movie collection</h2>}
+      {!selectedMovie && <div className="discover">
+        <h2 id="collection">Movie collection</h2>
+        <select aria-label="Cinema city" value={city} disabled={view==='Upcoming'} onChange={e=>setCity(e.target.value)}>
+          <option value="">All cities</option>
+          {[...new Set(calendar.map(s=>s.city))].map(c=><option key={c}>{c}</option>)}
+        </select>
+      </div>}
+      {!selectedMovie && !isSuperAdmin && <div className="switches">
+        {['All movies','Now showing','Trending','Popular','Upcoming'].map(v=>
+          <button key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{v}</button>)}
+      </div>}
+      {calendarError && <p role="status">City schedules could not load. <a href="/#showtimes">Check showtimes</a></p>}
       {!selectedMovie && <form className="movie-filters" onSubmit={applyFilters}>
         <div className="movie-filter-field movie-search-field">
           <label htmlFor="movieSearch">Search title</label>
@@ -412,7 +447,13 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
               <button type="button" className="button button-quiet" onClick={() => setSelectedMovie(null)}>Back to catalogue</button>
             </div>
           </div>
-          <a className="action" href={showLink(selectedMovie.title)}>Find showtimes</a>
+          {upcoming(selectedMovie) ? <p>Upcoming · Booking has not opened</p> :
+            <div className="switches">{sessions(selectedMovie).map(s=>
+              <a className="action" key={s.branch+s.city} href={showLink(selectedMovie.title,s.city,s.day)}>
+                {s.branch} · {s.day} · {s.time} PKT
+              </a>)}
+              <a className="action" href={link(selectedMovie)}>Find showtimes</a>
+            </div>}
           <MovieReviews key={selectedMovie.movieId} movie={selectedMovie.movieId} customer={account?.role === 'CUSTOMER'} />
           <div className="movie-detail-layout">
             {artwork(selectedMovie, isSuperAdmin) && (
@@ -426,6 +467,8 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
               <p className="movie-description">{selectedMovie.description || 'No description has been added.'}</p>
               <dl className="movie-metadata">
                 <div><dt>Duration</dt><dd>{formatDuration(selectedMovie.durationMin)}</dd></div>
+                {selectedMovie.releaseDate && <div><dt>US release</dt><dd>{selectedMovie.releaseDate}</dd></div>}
+                {selectedMovie.ageRating && <div><dt>US rating</dt><dd>{selectedMovie.ageRating}</dd></div>}
                 <div><dt>Genre</dt><dd>{selectedMovie.genre || 'Not specified'}</dd></div>
                 <div><dt>Language</dt><dd>{selectedMovie.language || 'Not specified'}</dd></div>
                 {isSuperAdmin && <div><dt>Status</dt><dd>{formatStatus(selectedMovie.status)}</dd></div>}
@@ -454,19 +497,19 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
         <>
           <div className="movie-results-heading">
             <h3>{isSuperAdmin ? 'All movies' : 'Available movies'}</h3>
-            {!loading && <span>{movies.length} {movies.length === 1 ? 'movie' : 'movies'}</span>}
+            {!loading && <span>{visible.length} {visible.length === 1 ? 'movie' : 'movies'}</span>}
           </div>
           {loading ? (
             <p className="catalogue-empty" role="status">Loading movies…</p>
-          ) : movies.length === 0 && !error ? (
+          ) : visible.length === 0 && !error ? (
             <div className="catalogue-empty">
-              <h4>No movies match these filters</h4>
-              <p>Clear the filters or try a different title, genre, or language.</p>
+              <h4>{view==='Trending' || view==='Popular' ? 'No matching bookings yet' : 'No movies match these filters'}</h4>
+              <p>{view==='Trending' ? 'Trending uses confirmed and completed bookings from the last seven days.' : 'Try another title or clear the filters.'}</p>
               <button type="button" className="button button-quiet" onClick={clearFilters}>Clear filters</button>
             </div>
           ) : (
             <div className="movie-grid">
-              {movies.map((movie) => (
+              {visible.map((movie) => (
                 <article className="movie-card" key={movie.movieId}>
                   <button className="cover" type="button" aria-label={'Details for ' + movie.title} onClick={() => showDetails(movie.movieId)}>
                     {artwork(movie, isSuperAdmin) ? <img
@@ -485,7 +528,7 @@ export default function MovieCatalogue({ account }: MovieCatalogueProps) {
 
                     <div className="movie-card-actions">
                       <button type="button" className="button button-quiet" onClick={() => showDetails(movie.movieId)} disabled={busy}>Details</button>
-                      {!isSuperAdmin && <a href={showLink(movie.title)}>Showtimes →</a>}
+                      {!isSuperAdmin && (upcoming(movie) ? <small>Coming {movie.releaseDate}</small> : <a href={link(movie)}>Showtimes →</a>)}
                       {isSuperAdmin && (
                         <>
                           <button type="button" className="button button-quiet" onClick={() => startEdit(movie)}>Edit</button>

@@ -18,7 +18,14 @@ type Health = {
   lastSuccessful: BackupRecord | null
   lastRestoreTest: { test_id: number; backup_id: number; tested_at: string; result: string; notes: string; duration_ms: number } | null
 }
+type Series = { label:string; count:number }[]
+function Metrics({title, rows}: {title:string; rows:Series}) {
+  return <section><h3>{title}</h3>{rows.length ? rows.map((r,i)=>
+    <div className="metric" key={i}><span>{r.label}</span><meter value={r.count} max={Math.max(1,...rows.map(x=>x.count))}/><b>{r.count}</b></div>
+  ) : <p>No bookings yet.</p>}</section>
+}
 type Dashboard = {
+  movies: Series; trend: Series
   totals: Record<string, number>
   branches: BranchMetric[]
   service: { maintenance: { enabled: boolean; message: string; updated_at: string } }
@@ -26,20 +33,31 @@ type Dashboard = {
 }
 type Audit = { entry_id: number; actor_id: number | null; actor_email: string | null
   action: string; target_type: string; target_id: string; outcome: string; reason: string; event_at: string }
-type BranchReport = { branch: BranchMetric }
+type BranchReport = {
+  branch: BranchMetric; movies: Series; summary: Record<string,number>
+  orders: {booking_id:number; title:string; total:number; status:string}[]
+  scans: {scan_id:number; scanned_at:string; result:string}[]
+  activity: {action:string; event_at:string}[]
+}
 
-const date = (value?: string) => value ? new Date(value).toLocaleString() : 'Not recorded'
+const date = (value?: string) => value ? new Date(value).toLocaleString('en-PK',{timeZone:'Asia/Karachi'}) : 'Not recorded'
 const money = (value?: number) => 'PKR ' + Number(value ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const error = (e: unknown) => e instanceof Error ? e.message : 'Request failed. Please try again.'
 
 export function OperationsDesk({ role }: { role: Role }) {
+  const [status, setStatus] = useState('')
   const [dashboard, setDashboard] = useState<Dashboard>()
   const [audit, setAudit] = useState<Audit[]>([])
-  const [branchReport, setBranchReport] = useState<BranchMetric>()
+  const [report, setReport] = useState<BranchReport>()
+  const branchReport = report?.branch
+  const [assigned, setAssigned] = useState<{branch_id:number;name:string}[]>([])
+  useEffect(()=>{
+    if(role === 'BRANCH_ADMIN') apiRequest<{branches:typeof assigned}>('/api/v1/admin/cinema')
+      .then(data=>setAssigned(data.branches)).catch(e=>setStatus(error(e)))
+  },[role])
   const [branchId, setBranchId] = useState('')
   const [message, setMessage] = useState('BookTix is temporarily under maintenance.')
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('')
 
   const refresh = useCallback((signal?: AbortSignal) => {
     if (role !== 'SUPER_ADMIN') return
@@ -65,7 +83,7 @@ export function OperationsDesk({ role }: { role: Role }) {
     setBusy(true); setStatus('')
     try {
       const data = await apiRequest<BranchReport>('/api/v1/admin/operations/branches/' + encodeURIComponent(branchId) + '/reports')
-      setBranchReport(data.branch)
+      setReport(data)
     } catch (e) { setStatus(error(e)) }
     finally { setBusy(false) }
   }
@@ -89,7 +107,7 @@ export function OperationsDesk({ role }: { role: Role }) {
   const branches = dashboard?.branches ?? []
   return <article className="panel panel-wide operations">
     <div className="panel-heading">
-      <div><p className="eyebrow">M12 · M13</p><h2>Operations & service health</h2></div>
+      <div><p className="eyebrow">CINEMA MANAGEMENT</p><h2>Operations & service health</h2></div>
       <button type="button" className="button button-quiet" onClick={() => void refresh()} disabled={busy}>Refresh</button>
     </div>
     <p className="desk-status" role="status">{status}</p>
@@ -100,6 +118,8 @@ export function OperationsDesk({ role }: { role: Role }) {
           <strong>{Number(value).toLocaleString()}</strong><span>{key.replaceAll('_', ' ')}</span>
         </div>)}
       </div>
+      <Metrics title="Most booked films" rows={dashboard.movies}/>
+      <Metrics title="Bookings by day · last 30 days" rows={dashboard.trend}/>
       <section>
         <h3>Branch performance</h3>
         <div className="operations-table-wrap"><table className="operations-table">
@@ -148,9 +168,21 @@ export function OperationsDesk({ role }: { role: Role }) {
     {role === 'BRANCH_ADMIN' && <section>
       <h3>Assigned branch report</h3>
       <form className="operations-branch-form" onSubmit={loadBranch}>
-        <label>Branch ID<input inputMode="numeric" value={branchId} onChange={e => setBranchId(e.target.value)} required pattern="[0-9]+" /></label>
+        <label>Branch<select value={branchId} onChange={e=>{setBranchId(e.target.value);setReport(undefined)}} required>
+          <option value="">Choose assigned branch</option>{assigned.map(b=><option key={b.branch_id} value={b.branch_id}>{b.name}</option>)}</select></label>
         <button type="submit" className="button button-secondary" disabled={busy}>Load report</button>
       </form>
+      {report && <>
+        <div className="operations-stats">{Object.entries(report.summary).map(([key,n])=>
+          <div className="operations-stat" key={key}><strong>{n.toLocaleString()}</strong><span>{key.replaceAll('_',' ')}</span></div>)}</div>
+        <Metrics title="Film performance" rows={report.movies}/>
+        <details><summary>Recent bookings ({report.orders.length})</summary>{report.orders.map(o=>
+          <p key={o.booking_id}>#{o.booking_id} · {o.title} · {money(o.total)} · {o.status}</p>)}</details>
+        <details><summary>Admission scans ({report.scans.length})</summary>{report.scans.map(s=>
+          <p key={s.scan_id}>{date(s.scanned_at)} · {s.result}</p>)}</details>
+        <details><summary>Branch activity ({report.activity.length})</summary>{report.activity.map((a,i)=>
+          <p key={i}>{date(a.event_at)} · {a.action}</p>)}</details>
+      </>}
       {branchReport && <div className="operations-stats">
         <div className="operations-stat"><strong>{branchReport.confirmed_bookings}</strong><span>Confirmed bookings</span></div>
         <div className="operations-stat"><strong>{money(branchReport.successful_sales)}</strong><span>Successful sales</span></div>

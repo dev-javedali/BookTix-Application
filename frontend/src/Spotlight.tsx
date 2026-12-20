@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { Movie } from './api'
-import { artwork, showLink } from './artwork'
+import { artwork, upcoming } from './artwork'
 
-export function Spotlight({ movies, details }: { movies: Movie[], details: (id: number) => void }) {
+export function Spotlight({ movies, details, link }: { movies: Movie[], link:(m:Movie)=>string, details: (id: number) => void }) {
   const [index, setIndex] = useState(0)
   const picks = movies.filter(movie => artwork(movie)).slice(0, 5)
   if (!picks.length) return null
@@ -16,11 +16,11 @@ export function Spotlight({ movies, details }: { movies: Movie[], details: (id: 
       <strong>{[movie.genre, movie.language, movie.durationMin + ' min'].filter(Boolean).join('   •   ')}</strong>
       <p>{movie.description}</p>
       <div className="feature-actions">
-        <a className="action" href={showLink(movie.title)}>
+        {!upcoming(movie) && <a className="action" href={link(movie)}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M2 5h20v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6ZM15 5v3m0 2v4m0 2v3"/>
           </svg> Showtimes
-        </a>
+        </a>}
         <button onClick={() => details(movie.movieId)}>More info</button>
       </div>
     </div>
