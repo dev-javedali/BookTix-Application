@@ -173,9 +173,10 @@ public class BackupService {
     }
 
     private void verifyArchive(Path encryptedFile, byte[] key) throws Exception {
-        Process verifier = new ProcessBuilder(pgRestore, "--list", "-")
+        // Omit the archive filename so pg_restore reads the decrypted archive from stdin.
+        Process verifier = new ProcessBuilder(pgRestore, "--list")
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try (var input = Files.newInputStream(encryptedFile)) {
             byte[] nonce = input.readNBytes(NONCE_BYTES);
             if (nonce.length != NONCE_BYTES) throw new IllegalStateException("Backup archive header is incomplete.");
@@ -187,7 +188,8 @@ public class BackupService {
                 decrypted.transferTo(target);
             }
         }
-        if (verifier.waitFor() != 0) throw new IllegalStateException("Backup archive verification failed.");
+        int exitCode = verifier.waitFor();
+        if (exitCode != 0) throw new IllegalStateException("Backup archive verification failed (pg_restore exit code " + exitCode + ").");
     }
 
     private void expireOldBackups(Path directory) throws IOException {

@@ -49,6 +49,73 @@ class CinemaIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired SessionService sessions;
     @Autowired ObjectMapper json;
+    @Test
+    void emailVerificationAndResetLinksAreSingleUseAndExpire() throws Exception {
+        var buyer=customerPrincipal();
+        long screening=schedule();
+        db.update("UPDATE account SET email_verified_at=NULL WHERE account_id=?",buyer.accountId());
+        mvc.perform(post("/api/v1/showtimes/"+screening+"/holds").with(user(buyer)).session(session(buyer)).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(new SeatHoldController.CreateHoldRequest(List.of(seat)))))
+            .andExpect(status().isForbidden());
+        String path="/api/v1/auth/email/complete";
+        for(boolean reset:List.of(false,true)) {
+            String token=(reset?"r":"v").repeat(43);
+            String field=reset?"reset":"verification";
+            byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            db.update("UPDATE account SET "+field+"_hash=?,"+field+"_sent=now()-interval '31 minutes' WHERE account_id=?",hash,buyer.accountId());
+            String payload=json.writeValueAsString(new com.booktix.identity.EmailActions.Link(token,reset?"updated-test-password":null));
+            mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isUnauthorized());
+            db.update("UPDATE account SET "+field+"_sent=now() WHERE account_id=?",buyer.accountId());
+            mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isOk());
+            mvc.perform(post(path).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isUnauthorized());
+        }
+        assertTrue(db.queryForObject("SELECT email_verified_at IS NOT NULL FROM account WHERE account_id=?",Boolean.class,buyer.accountId()));
+    }
+    @Autowired com.booktix.admin.OperationsService ops;
+
+    @Test
+    void branchReportsAreScopedAndPlatformMetricsRun() {
+        assertTrue(ops.dashboard(owner).containsKey("trend"));
+        assertTrue(ops.branchReport(staff,branch).containsKey("orders"));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.branchReport(staff,other));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.dashboard(staff));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.audit(staff,100));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->ops.backupStatus(staff));
+    }
+
+    @Test
+    void categoryPricesFollowTheActualSeats() {
+        long vip=service.seat(staff,branch,3,screen,new Seat("G1","VIP"));
+        long id=service.show(staff,branch,4,screen,null,
+            new Show(movie,start,new BigDecimal("800"),new BigDecimal("1200"),new BigDecimal("1600")));
+        var result=holds.create(customer(),id,List.of(seat,vip));
+        assertEquals(new BigDecimal("2400.00"),result.total());
+        assertEquals(2,holds.seats(id).size());
+    }
+
+    @Test
+    void demoDataIsIdempotentScopedAndUpcomingTitlesAreNotScheduled() throws Exception {
+        var digests=String.join(",","a".repeat(64),"b".repeat(64),"c".repeat(64),"d".repeat(64));
+        var demo=new com.booktix.dev.PortfolioSetup(db,digests);
+        demo.run(null);
+        Long before=db.queryForObject("SELECT count(*) FROM screening WHERE demo_slot IS NOT NULL",Long.class);
+        demo.run(null);
+        assertTrue(before>0);
+        assertEquals(before,db.queryForObject("SELECT count(*) FROM screening WHERE demo_slot IS NOT NULL",Long.class));
+        assertEquals(3,db.queryForObject("SELECT count(*) FROM cinema_branch WHERE portfolio_demo",Integer.class));
+        assertEquals(4,db.queryForObject("SELECT count(*) FROM admin WHERE demo_identity AND status='PENDING'",Integer.class));
+        assertEquals(3,db.queryForObject("""
+            SELECT count(*) FROM admin_assignment aa JOIN admin d ON d.account_id=aa.admin_id
+              JOIN cinema_branch b USING(branch_id) WHERE d.demo_identity AND b.portfolio_demo
+            """,Integer.class));
+        assertEquals(0,db.queryForObject("""
+            SELECT count(*) FROM screening s JOIN movie m USING(movie_id)
+            WHERE s.demo_slot IS NOT NULL AND m.release_date > (now() AT TIME ZONE 'Asia/Karachi')::date
+            """,Integer.class));
+        assertEquals(before*112,db.queryForObject("""
+            SELECT count(*) FROM screening_seat JOIN screening USING(screening_id) WHERE demo_slot IS NOT NULL
+            """,Long.class));
+    }
 
     private AccountPrincipal owner, staff;
     private long city, branch, other, screen, seat, movie;
@@ -348,7 +415,7 @@ class CinemaIntegrationTests {
     private AccountPrincipal customerPrincipal() {
         String email = UUID.randomUUID() + "@booktix.test";
         long id = db.queryForObject(
-            "INSERT INTO account(email,email_key,password_hash,role) VALUES (?,?,'!','CUSTOMER') RETURNING account_id",
+            "INSERT INTO account(email,email_key,password_hash,role,email_verified_at) VALUES (?,?,'!','CUSTOMER',now()) RETURNING account_id",
             Long.class,email,email);
         db.update("INSERT INTO customer(account_id,full_name) VALUES (?,'Seat Test')",id);
         return new AccountPrincipal(id,email,"!","CUSTOMER");

@@ -118,7 +118,7 @@ public class BranchInvitations {
                 db.queryForList(
                         """
                         SELECT account_id FROM admin WHERE invite_digest=? AND invite_expires_at>clock_timestamp()
-                          AND status='PENDING' AND admin_type='BRANCH_ADMIN' FOR UPDATE
+                          AND status='PENDING' AND (admin_type='BRANCH_ADMIN' OR (admin_type='SUPER_ADMIN' AND demo_identity)) FOR UPDATE
                         """,
                         Long.class,
                         digest(input.token()));
@@ -146,8 +146,8 @@ public class BranchInvitations {
                 """,
                 id,
                 Long.toString(id));
-        return ResponseEntity.ok(
-                ApiResponse.ok("Sign in with your email, password and authenticator", true));
+        return ResponseEntity.ok().header("Cache-Control","no-store").body(
+                ApiResponse.ok("Save your single-use recovery codes", factors.generateRecoveryCodes(id)));
     }
 
     @PostMapping("/api/v1/admin/cinema/staff/{id}/deactivate")

@@ -58,9 +58,9 @@ public class AccountService {
 
     public AccountProfile getProfile(long accountId) {
         return jdbcTemplate.queryForObject("""
-            SELECT a.account_id, a.email, a.role, c.full_name, c.phone
+            SELECT a.account_id, a.email, a.role, coalesce(c.full_name, ad.display_name) AS full_name, c.phone, a.email_verified_at IS NOT NULL AS verified
             FROM account a
-            LEFT JOIN customer c ON c.account_id = a.account_id
+            LEFT JOIN customer c ON c.account_id = a.account_id LEFT JOIN admin ad ON ad.account_id=a.account_id
             WHERE a.account_id = ?
               AND a.status = 'ACTIVE'
             """, (rs, rowNum) -> new AccountProfile(
@@ -68,7 +68,7 @@ public class AccountService {
             rs.getString("email"),
             rs.getString("role"),
             rs.getString("full_name"),
-            rs.getString("phone")
+            rs.getString("phone"), rs.getBoolean("verified")
         ), accountId);
     }
 
@@ -103,7 +103,7 @@ public class AccountService {
         }
         jdbcTemplate.update("""
             UPDATE account
-            SET password_hash = ?, updated_at = CURRENT_TIMESTAMP
+            SET password_hash = ?, reset_hash=NULL, updated_at = CURRENT_TIMESTAMP
             WHERE account_id = ?
             """, passwordEncoder.encode(request.newPassword()), principal.accountId());
         Long currentSessionId = sessionService.currentSessionId(httpSession);

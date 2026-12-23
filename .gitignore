@@ -18,3 +18,6 @@ backend/target/
 # OS
 .DS_Store
 Thumbs.db
+
+.private/
+backend/var/

@@ -1,3 +1,5 @@
+import { EmailRequest } from './EmailActions'
+import { About, SupportTopics } from './Information'
 import { CustomerDesk, MonitoringDesk } from './Aftercare'
 import { BookingHistory } from './Tickets'
 import { useEffect, useState } from 'react'
@@ -12,7 +14,8 @@ import './App.css'
 import { CinemaDesk, Invitation, Showtimes } from './Cinema'
 import { OperationsDesk, ServiceNotice } from './Operations'
 
-type AuthMode = 'customer' | 'admin'
+const staffPath = location.pathname === '/staff/access'
+const accountPath = staffPath || ['/account', '/bookings', '/login', '/register'].includes(location.pathname)
 const sections = ['catalogue', 'showtimes', 'about', 'contact', 'account'] as const
 const currentPage = (hash: string) => sections.find(page => page === hash.slice(1).split('?')[0]) ?? 'catalogue'
 
@@ -20,7 +23,7 @@ function App() {
   const [historyVersion, setHistoryVersion] = useState(0)
   const [account, setAccount] = useState<AccountProfile | null>(null)
   const [route, setRoute] = useState(location.hash)
-  const activeSection = currentPage(route)
+  const activeSection = !route && accountPath ? 'account' : currentPage(route)
   const movieTitle = new URLSearchParams(route.split('?')[1]).get('title') ?? ''
   useEffect(() => {
     function navigate() {
@@ -32,8 +35,8 @@ function App() {
   }, [])
   const [loadingSession, setLoadingSession] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [authMode, setAuthMode] = useState<AuthMode>('customer')
-  const [registering, setRegistering] = useState(false)
+  const authMode = staffPath ? 'admin' : 'customer'
+  const registering = location.pathname === '/register'
   const [twoFactorPending, setTwoFactorPending] = useState(false)
   const [usingRecoveryCode, setUsingRecoveryCode] = useState(false)
   const [error, setError] = useState('')
@@ -70,7 +73,7 @@ function App() {
           phone: form.get('phone') || null,
         },
       })
-      setRegistering(false)
+      history.replaceState(null, '', '/login')
       setNotice('Your account is ready. Sign in to continue.')
     } catch (requestError) {
       setError(messageFor(requestError))
@@ -86,7 +89,7 @@ function App() {
     setBusy(true)
     const form = new FormData(event.currentTarget)
     try {
-      const result = await apiRequest<LoginResult>('/api/v1/auth/login', {
+      const result = await apiRequest<LoginResult>(staffPath ? '/api/v1/auth/staff/login' : '/api/v1/auth/login', {
         method: 'POST',
         body: {
           email: form.get('email'),
@@ -129,6 +132,7 @@ function App() {
       return
     }
     if (result.authenticated && result.account) {
+      history.replaceState(null, '', staffPath ? '/staff/access' : '/account')
       setAccount(result.account)
       setTwoFactorPending(false)
       setNotice('')
@@ -145,7 +149,7 @@ function App() {
       setSessions([])
       setRecoveryCodes([])
       setTwoFactorPending(false)
-      setNotice('You have signed out.')
+      location.replace(staffPath ? '/staff/access' : '/login')
     } catch (requestError) {
       setError(messageFor(requestError))
     } finally {
@@ -282,15 +286,15 @@ function App() {
   return (
     <main className="shell">
       <header className="topbar">
-        <a className="brand" href="#catalogue" aria-label="BookTix home"><img src="/booktix.webp" alt="BookTix" /></a>
+        <a className="brand" href="/" aria-label="BookTix home"><img src="/booktix.webp" alt="BookTix" /></a>
         <nav className="topbar-nav" aria-label="Main navigation">
           {sections.slice(0, 4).map((page, index) => (
-            <a key={page} href={'#' + page} aria-current={activeSection === page ? 'page' : undefined}>
+            <a key={page} href={'/#' + page} aria-current={activeSection === page ? 'page' : undefined}>
               {['Movies', 'Showtimes', 'About', 'Contact us'][index]}
             </a>
           ))}
         </nav>
-        <a className="action" href="#account">{account ? 'Account' : 'Sign in'}</a>
+        <a className="action" href={account ? '/account' : '/login'}>{account ? 'Account' : 'Sign in'}</a>
         {account && (
           <div className="topbar-account">
             <span className="role-tag">{formatRole(account.role)}</span>
@@ -305,25 +309,19 @@ function App() {
       <div className="content">
         {activeSection === 'account' && <div className="intro">
           <p className="eyebrow">YOUR BOOKTIX ACCOUNT</p>
-          <h1>{account ? 'Welcome, ' + (account.fullName || account.email) : 'Your tickets in one place'}</h1>
+          <h1>{!account && staffPath ? 'Staff access' : account ? (account.role === 'CUSTOMER' ? 'Welcome, ' : formatRole(account.role) + ' · ') + (account.fullName || account.email) : 'Your tickets in one place'}</h1>
         </div>}
 
-        {activeSection === 'about' && <section className="info">
-          <p className="eyebrow">ABOUT BOOKTIX</p>
-          <h1>Plan your cinema visit</h1>
-          <p>BookTix brings movie listings, branch schedules and digital tickets together. Find a screening by city and date. All showtimes use Pakistan time and prices are in PKR.</p>
-          <h2>From seat to screen</h2>
-          <p>Sign in, select up to 12 seats and confirm the branch before your hold expires. Checkout uses simulated payments. Your QR tickets and downloadable PDFs appear under Account.</p>
-          <a className="action" href="#showtimes">Find a show</a>
-        </section>}
+        {activeSection === 'about' && <About />}
         {activeSection === 'contact' && <section className="info">
           <p className="eyebrow">CUSTOMER SUPPORT</p>
           <h1>Contact us</h1>
+          <SupportTopics />
           <p>For ticket, cancellation or transfer questions, contact the branch handling your booking. Choose the branch and include your booking number if you have one. Replies appear in your support threads.</p>
           {account?.role === 'CUSTOMER'
             ? <CustomerDesk supportOnly updated={() => setHistoryVersion(v => v + 1)} />
             : <><p>Open Bookings &amp; support in your customer account, then select Contact branch support.</p>
-              <a className="action" href="#account">{account ? 'Manage account' : 'Sign in for support'}</a></>}
+              <a className="action" href={account ? '/account' : '/login'}>{account ? 'Manage account' : 'Sign in for support'}</a></>}
         </section>}
 
         {(error || notice) && (
@@ -378,26 +376,6 @@ function App() {
               </>
             ) : (
               <>
-                <div className="auth-tabs" role="tablist" aria-label="Sign-in type">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={authMode === 'customer'}
-                    className={authMode === 'customer' ? 'auth-tab active' : 'auth-tab'}
-                    onClick={() => { setAuthMode('customer'); setRegistering(false); setError('') }}
-                  >
-                    Customer
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={authMode === 'admin'}
-                    className={authMode === 'admin' ? 'auth-tab active' : 'auth-tab'}
-                    onClick={() => { setAuthMode('admin'); setRegistering(false); setError('') }}
-                  >
-                    Administrator
-                  </button>
-                </div>
                 <p className="eyebrow">{registering ? 'JOIN BOOKTIX' : 'WELCOME BACK'}</p>
                 <h2 id="auth-heading">
                   {registering ? 'Create your account' : authMode === 'admin' ? 'Admin sign in' : 'Sign in to BookTix'}
@@ -443,13 +421,14 @@ function App() {
                     </button>
                   </form>
                 )}
+                {!staffPath && !registering && <EmailRequest />}
                 {authMode === 'customer' && (
                   <p className="auth-switch">
                     {registering ? 'Already have an account?' : 'New to BookTix?'}{' '}
                     <button
                       type="button"
                       className="text-button inline"
-                      onClick={() => { setRegistering(!registering); setError(''); setNotice('') }}
+                      onClick={() => { location.assign(registering ? '/login' : '/register') }}
                     >
                       {registering ? 'Sign in' : 'Create an account'}
                     </button>
@@ -465,6 +444,8 @@ function App() {
 
         {activeSection === 'account' && account?.role === 'CUSTOMER' && (
           <section className="dashboard" aria-label="Customer account">
+            {!account.emailVerified && <article className="panel panel-wide"><EmailRequest email={account.email}/></article>}
+            <a className="action" href="/bookings">My bookings</a>
             <BookingHistory key={account.accountId + '-' + historyVersion} />
             <CustomerDesk key={account.accountId} updated={() => setHistoryVersion(v => v + 1)} />
             <article className="panel">
@@ -577,7 +558,7 @@ function App() {
         )}
       </div>
       <footer className="footer">
-        <span>BookTix</span>
+        <span>BookTix · Portfolio demo · Simulated payments only</span>
         <a href="#about">About</a><a href="#contact">Contact us</a>
       </footer>
     </main>

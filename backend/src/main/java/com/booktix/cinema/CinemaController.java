@@ -39,12 +39,18 @@ public class CinemaController {
 
     record Seat(@NotBlank @Size(max = 20) String label, @NotBlank @Size(max = 30) String type) {}
 
-    record Film(@NotBlank @Size(max = 4000) String description) {}
+    record Film(@NotBlank @Size(max = 4000) String description, Boolean enabled) {
+        Film(String description) { this(description,null); }
+    }
 
     record Show(
             @Positive long movie,
             @NotNull OffsetDateTime start,
-            @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal price) {}
+            @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @PositiveOrZero @Digits(integer=10,fraction=2) BigDecimal premiumPrice,
+            @PositiveOrZero @Digits(integer=10,fraction=2) BigDecimal vipPrice) {
+        Show(long movie,OffsetDateTime start,BigDecimal price) { this(movie,start,price,null,null); }
+    }
 
     record Cutoffs(
             @NotNull @Positive Integer cancellation, @NotNull @PositiveOrZero Integer transfer) {}

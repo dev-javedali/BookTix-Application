@@ -76,7 +76,7 @@ function MoveRequest({ id, post }: { id: number; post: Post }) {
       <label>Destination<select required name="show" defaultValue="">
         <option value="">Choose a screening</option>
         {shows.map(s => <option key={s.screening_id} value={s.screening_id}>
-          {s.city} · {s.branch} · {s.screen} · {when(s.starts_at)} · {money(s.price)} per seat
+          {s.city} · {s.branch} · {s.screen} · {when(s.starts_at)} · {money(s.price)} standard
         </option>)}
       </select></label>
       <label>Why do you need to move?<input required name="reason" maxLength={1000} /></label>
@@ -86,7 +86,7 @@ function MoveRequest({ id, post }: { id: number; post: Post }) {
 }
 
 function Selection({ move, post }: { move: Transfer; post: Post }) {
-  const [seats, setSeats] = useState<{ seat_id: number; label: string; state: string }[]>([])
+  const [seats, setSeats] = useState<{ seat_id: number; label: string; state: string; price: number }[]>([])
   const [picked, setPicked] = useState<number[]>([])
   const [status, setStatus] = useState('Loading seats…')
   const [now, setNow] = useState(Date.now)
@@ -97,7 +97,7 @@ function Selection({ move, post }: { move: Transfer; post: Post }) {
       .catch(e => setStatus(error(e)))
     return () => clearInterval(timer)
   }, [move.destination_screening_id])
-  const total = Number((picked.length * move.price).toFixed(2))
+  const total = Number((seats.filter(s=>picked.includes(s.seat_id)).reduce((sum,s)=>sum+s.price,0)).toFixed(2))
   const diff = Number((total - move.total).toFixed(2))
   const left = Math.ceil((Date.parse(move.deadline) - now) / 1000)
   if (left <= 0) return <p>Approval expired. Your original booking is unchanged.</p>
