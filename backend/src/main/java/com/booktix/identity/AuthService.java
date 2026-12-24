@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.util.Locale;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -34,6 +35,8 @@ public class AuthService {
     private final SessionService sessionService;
     private final AdminSecondFactorService secondFactorService;
     private final CsrfTokenRepository csrfTokenRepository;
+    private final boolean portfolioDemoEnabled;
+    private final boolean portfolioDemoRequire2fa;
 
     public AuthService(
         org.springframework.jdbc.core.JdbcTemplate db,
@@ -43,7 +46,9 @@ public class AuthService {
         AccountService accountService,
         SessionService sessionService,
         AdminSecondFactorService secondFactorService,
-        CsrfTokenRepository csrfTokenRepository
+        CsrfTokenRepository csrfTokenRepository,
+        @Value("${booktix.portfolio-demo.enabled:false}") boolean portfolioDemoEnabled,
+        @Value("${booktix.portfolio-demo.require-2fa:true}") boolean portfolioDemoRequire2fa
     ) {
         this.db = db;
         this.encoder = encoder;
@@ -53,6 +58,8 @@ public class AuthService {
         this.sessionService = sessionService;
         this.secondFactorService = secondFactorService;
         this.csrfTokenRepository = csrfTokenRepository;
+        this.portfolioDemoEnabled = portfolioDemoEnabled;
+        this.portfolioDemoRequire2fa = portfolioDemoRequire2fa;
     }
 
     public LoginResult login(
@@ -93,7 +100,7 @@ public class AuthService {
             UPDATE account SET failed_logins=0,failure_window=NULL,password_hash=?
             WHERE account_id=? AND password_hash=? AND status='ACTIVE'
             """, upgraded, principal.accountId(), previous) != 1) throw new InvalidCredentialsException();
-        if ("CUSTOMER".equals(principal.role())) {
+        if ("CUSTOMER".equals(principal.role()) || mayUsePasswordOnlyDemoLogin(principal)) {
             return completeLogin(principal, authentication, request, response);
         }
 
@@ -111,6 +118,20 @@ public class AuthService {
         session.setAttribute(PENDING_ADMIN_ATTEMPTS, 0);
         SecurityContextHolder.clearContext();
         return new LoginResult(false, true, null);
+    }
+
+    // This exception to staff MFA is opt-in and limited to the provisioned portfolio identities.
+    // An arbitrary account (including one using the demo domain) cannot qualify.
+    private boolean mayUsePasswordOnlyDemoLogin(AccountPrincipal principal) {
+        if (!portfolioDemoEnabled || portfolioDemoRequire2fa) return false;
+        return Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM account a JOIN admin d USING (account_id)
+              WHERE a.account_id = ? AND a.status = 'ACTIVE' AND d.status = 'ACTIVE'
+                AND d.demo_identity AND d.admin_type = a.role
+                AND ((a.email_key = 'superadmin@booktix.demo' AND a.role = 'SUPER_ADMIN')
+                  OR (a.email_key IN ('karachi.admin@booktix.demo', 'lahore.admin@booktix.demo',
+                                     'islamabad.admin@booktix.demo') AND a.role = 'BRANCH_ADMIN')))
+            """, Boolean.class, principal.accountId()));
     }
 
     public LoginResult verifyTotp(

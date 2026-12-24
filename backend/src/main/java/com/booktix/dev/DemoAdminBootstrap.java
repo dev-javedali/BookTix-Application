@@ -70,22 +70,22 @@ public class DemoAdminBootstrap implements ApplicationRunner {
     public void run(ApplicationArguments args) throws Exception {
         if (!enabled) return;
         if (!accounts.isBlank()) {
-            bootstrapPortfolioAdmins();
+            bootstrapPortfolioAdmins(true);
             return;
         }
         bootstrapSingleAdmin();
     }
 
-    private void bootstrapPortfolioAdmins() throws Exception {
+    void bootstrapPortfolioAdmins(boolean requireAuthenticator) throws Exception {
         List<AdminSeed> seeds = parseAccounts();
-        validatePortfolioAccounts(seeds);
+        validatePortfolioAccounts(seeds, requireAuthenticator);
 
         // The SQL is idempotent and creates only explicitly marked portfolio-demo branches.
         jdbcTemplate.execute(new ClassPathResource("demo/branches.sql")
             .getContentAsString(StandardCharsets.UTF_8));
 
         for (AdminSeed seed : seeds) {
-            bootstrapAdmin(seed);
+            bootstrapAdmin(seed, requireAuthenticator);
         }
     }
 
@@ -109,7 +109,7 @@ public class DemoAdminBootstrap implements ApplicationRunner {
         }).toList();
     }
 
-    private void validatePortfolioAccounts(List<AdminSeed> seeds) {
+    private void validatePortfolioAccounts(List<AdminSeed> seeds, boolean requireAuthenticator) {
         if (seeds.size() != 4) {
             throw new IllegalStateException("Configure exactly four BookTix demo administrator accounts");
         }
@@ -131,7 +131,8 @@ public class DemoAdminBootstrap implements ApplicationRunner {
             }
             String normalizedSecret = seed.totpSecret().replace("=", "").replaceAll("\\s", "")
                 .toUpperCase(java.util.Locale.ROOT);
-            if (normalizedSecret.isBlank() || !authenticatorSecrets.add(normalizedSecret)) {
+            if ((requireAuthenticator && normalizedSecret.isBlank())
+                    || (!normalizedSecret.isBlank() && !authenticatorSecrets.add(normalizedSecret))) {
                 throw new IllegalStateException("Every demo admin requires a distinct authenticator secret");
             }
         }
@@ -152,7 +153,7 @@ public class DemoAdminBootstrap implements ApplicationRunner {
         if (!valid) throw new IllegalStateException("Invalid role or branch assignment for " + email);
     }
 
-    private void bootstrapAdmin(AdminSeed seed) {
+    private void bootstrapAdmin(AdminSeed seed, boolean requireAuthenticator) {
         String normalizedEmail = AccountService.normalizeEmail(seed.email());
         List<Long> existingDemo = jdbcTemplate.query("""
             SELECT a.account_id
@@ -169,8 +170,8 @@ public class DemoAdminBootstrap implements ApplicationRunner {
                 throw new IllegalStateException("Refusing to overwrite a non-demo account: " + normalizedEmail);
             }
             adminId = jdbcTemplate.queryForObject("""
-                INSERT INTO account (email, email_key, password_hash, role, status)
-                VALUES (?, ?, ?, ?, 'ACTIVE')
+                INSERT INTO account (email, email_key, password_hash, role, status, email_verified_at)
+                VALUES (?, ?, ?, ?, 'ACTIVE', CURRENT_TIMESTAMP)
                 RETURNING account_id
                 """, Long.class, normalizedEmail, normalizedEmail,
                 passwordEncoder.encode(seed.password()), seed.role());
@@ -183,10 +184,20 @@ public class DemoAdminBootstrap implements ApplicationRunner {
                 throw new IllegalStateException("Duplicate demo administrator identity: " + normalizedEmail);
             }
             adminId = existingDemo.getFirst();
+            String existingHash = jdbcTemplate.queryForObject(
+                "SELECT password_hash FROM account WHERE account_id = ?", String.class, adminId);
+            if ("!".equals(existingHash) || !passwordEncoder.matches(seed.password(), existingHash)) {
+                jdbcTemplate.update("""
+                    UPDATE account SET password_hash = ?, updated_at = CURRENT_TIMESTAMP,
+                        failed_logins = 0, failure_window = NULL, reset_hash = NULL
+                    WHERE account_id = ? AND role = ?
+                    """, passwordEncoder.encode(seed.password()), adminId, seed.role());
+            }
             jdbcTemplate.update("""
-                UPDATE account SET password_hash = ?, status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
+                UPDATE account SET status = 'ACTIVE',
+                    email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP)
                 WHERE account_id = ? AND role = ?
-                """, passwordEncoder.encode(seed.password()), adminId, seed.role());
+                """, adminId, seed.role());
             jdbcTemplate.update("""
                 UPDATE admin SET status = 'ACTIVE', display_name = ?,
                     invite_digest = NULL, invite_expires_at = NULL
@@ -218,7 +229,11 @@ public class DemoAdminBootstrap implements ApplicationRunner {
                 """, adminId);
         }
 
-        secondFactorService.provisionAuthenticator(adminId, seed.totpSecret());
+        if (!seed.totpSecret().isBlank()) {
+            secondFactorService.provisionAuthenticator(adminId, seed.totpSecret());
+        } else if (requireAuthenticator) {
+            throw new IllegalStateException("Authenticator secret required for demo admin");
+        }
     }
 
     private void bootstrapSingleAdmin() {
