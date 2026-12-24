@@ -3,6 +3,26 @@
     {
       "source": "/api/:path*",
       "destination": "https://booktix-backend-production.up.railway.app/api/:path*"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/account",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/bookings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/staff/access",
+      "destination": "/index.html"
     }
   ]
 }
