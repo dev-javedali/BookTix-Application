@@ -417,7 +417,7 @@ function App() {
                       maxLength={72}
                     />
                     <button type="submit" className="button button-primary" disabled={busy}>
-                      {busy ? 'Signing in…' : authMode === 'admin' ? 'Continue to verification' : 'Sign in'}
+                      {busy ? 'Signing in…' : 'Sign in'}
                     </button>
                   </form>
                 )}
@@ -520,7 +520,7 @@ function App() {
             <article className="panel">
               <p className="eyebrow">ADMINISTRATOR ACCOUNT</p>
               <h2>{formatRole(account.role)} access</h2>
-              <p className="muted">Every administrator session has passed password and second-factor verification. Permissions are checked by the server on each request.</p>
+              <p className="muted">Administrator sessions require password authentication and use second-factor verification when configured. Permissions are checked by the server on each request.</p>
               <button type="button" className="button button-secondary" onClick={createRecoveryCodes} disabled={busy}>
                 Generate new recovery codes
               </button>
